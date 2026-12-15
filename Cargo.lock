@@ -9338,6 +9338,7 @@ dependencies = [
  "base64 0.23.1",
  "clap",
  "env_logger",
+ "futures-util",
  "infer",
  "jiff 1.1.1",
  "log",
@@ -9360,6 +9361,7 @@ dependencies = [
  "zap-servico",
  "zap-sock",
  "zap-tray",
+ "zbus 5.19.0",
 ]
 
 [[package]]

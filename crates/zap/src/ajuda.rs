@@ -56,6 +56,10 @@ COMANDOS
   zap sql "<SELECT>"               Consulta o histórico (somente leitura).
                                    --tsv  saída por tabulação   --limite N  (padrão 1000)
                                    Vários comandos (a; b): vale o resultado do último.
+  zap atualizar                    Instala a versão nova do release, se houver (espera a
+                                   ligação em andamento acabar). --avisar: só mostra a
+                                   notificação com o botão Atualizar; é o que o
+                                   zap-atualizar.timer roda uma vez por dia.
   zap help                         Esta ajuda.
 
   Todos aceitam --data <pasta> (padrão: $XDG_DATA_HOME/zap, ou ~/.local/share/zap).

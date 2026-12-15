@@ -4,6 +4,7 @@
 //! no `zap-servico`, no `zap-historico` e no `zap-regras`; o motor é o `zap-motor`.
 
 mod ajuda;
+mod atualizar;
 mod audio;
 mod cli;
 mod conexao;

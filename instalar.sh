@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Instala ou atualiza o zap pelo último release: baixa o pacote, confere o checksum, copia
 # binários, serviços, atalho e ícone para ~/.local (o `make instalar` do pacote, que reinicia os
-# serviços que já estão rodando) e liga o serviço da conta e o ícone.
+# serviços que já estão rodando) e liga o serviço da conta, o ícone e o aviso de versão nova.
 #
 #   curl -fsSL https://raw.githubusercontent.com/WSjunior/zap/main/instalar.sh | bash
 #
@@ -34,7 +34,7 @@ sha256sum -c --quiet "$PACOTE.tar.gz.sha256" || falhar "o pacote baixado não co
 tar -xzf "$PACOTE.tar.gz"
 
 make -s -C "$PACOTE" instalar
-systemctl --user enable --now zap.service zap-tray.service
+systemctl --user enable --now zap.service zap-tray.service zap-atualizar.timer
 
 bin="${PREFIX:-$HOME/.local}/bin"
 echo

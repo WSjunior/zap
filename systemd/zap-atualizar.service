@@ -1,0 +1,7 @@
+[Unit]
+Description=zap: avisa da versão nova do release, com o botão que instala
+After=graphical-session.target network-online.target
+
+[Service]
+Type=simple
+ExecStart=@BIN@/zap atualizar --avisar

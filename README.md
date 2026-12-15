@@ -24,7 +24,9 @@ Pelo último [release](https://github.com/WSjunior/zap/releases), sem compilar (
 curl -fsSL https://raw.githubusercontent.com/WSjunior/zap/main/instalar.sh | bash
 ```
 
-O [instalar.sh](instalar.sh) baixa o pacote, confere o checksum, faz o `make instalar` dele e liga o serviço e o ícone; rodar de novo atualiza. As bibliotecas de execução são as mesmas listadas abaixo para os vídeos e o envio de voz.
+O [instalar.sh](instalar.sh) baixa o pacote, confere o checksum, faz o `make instalar` dele e liga o serviço, o ícone e o aviso de versão nova; rodar de novo atualiza.
+
+Uma vez por dia o `zap-atualizar.timer` procura versão nova no release. Quando há, aparece uma notificação com o botão **Atualizar**, e nada muda até o clique: ele roda o `instalar.sh` da versão nova, que reinicia os serviços (com uma ligação em andamento, a notificação pede para atualizar depois que ela acabar). À mão, `zap atualizar` faz o mesmo sem perguntar. Uma instalação pelo `make install` com a versão do release, ou mais nova, não recebe aviso. As bibliotecas de execução são as mesmas listadas abaixo para os vídeos e o envio de voz.
 
 Pelo código-fonte: precisa do Rust (a versão do `rust-toolchain.toml`), de um compilador C, do `make`, do `cmake` (a libopus das ligações) e, para os vídeos, dos arquivos de desenvolvimento do `gstreamer` e do `gst-plugins-base`. Para tocar, também o `gst-plugins-good` e o `gst-libav`; para enviar voz e vídeo, o `ffmpeg`.
 
@@ -47,7 +49,7 @@ O `make install` compila e copia tudo para `~/.local`: nada do que roda fica na 
 
 As pastas seguem o XDG (`$XDG_CONFIG_HOME`, `$XDG_DATA_HOME`). Guarde a `chave` junto do backup dos dados: sem ela o histórico não abre.
 
-Para atualizar, repita o `make install`: no fim ele reinicia os serviços que estiverem rodando, e a janela aberta passa a usar a versão nova quando for reaberta. Para remover o programa e manter os dados: `make uninstall`.
+Para atualizar pelo código, repita o `make install`: no fim ele reinicia os serviços que estiverem rodando, e a janela aberta passa a usar a versão nova quando for reaberta. Para remover o programa e manter os dados: `make uninstall`.
 
 ## Conectar a conta
 

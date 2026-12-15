@@ -22,7 +22,7 @@ use zap_sock::{ErroArquivoConta, ErroSock};
 use crate::ajuda::TEXTO_AJUDA;
 use crate::socket::Socket;
 use crate::texto::ErroTexto;
-use crate::{contas, envio, historico, janela, pareamento, servico, sql};
+use crate::{atualizar, contas, envio, historico, janela, pareamento, servico, sql};
 
 /// O que um comando usa do processo: a entrada e as saídas padrão, as variáveis de ambiente, o
 /// socket das contas e o caminho do próprio executável. Os testes trocam tudo.
@@ -104,6 +104,7 @@ pub(crate) fn executar(argumentos: &[String], ctx: &mut Contexto<'_>) -> i32 {
         "tray" => janela::tray(resto, ctx),
         "abrir" => janela::abrir(resto, ctx),
         "contas" => contas::comando(resto, ctx),
+        "atualizar" => atualizar::comando(resto, ctx),
         "help" | "-h" | "--help" => ctx
             .saida
             .write_all(TEXTO_AJUDA.as_bytes())

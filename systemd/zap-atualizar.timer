@@ -1,0 +1,11 @@
+[Unit]
+Description=zap: procura versão nova uma vez por dia
+
+[Timer]
+OnStartupSec=10min
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
