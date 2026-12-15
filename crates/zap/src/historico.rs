@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
-use zap_api::HistoricoMensagens;
+use zap_api::{HistoricoMensagens, MensagemUI};
 use zap_historico::{ErroHistorico, Historico};
 use zap_regras::contas::nome_valido;
 
@@ -34,6 +34,10 @@ struct ArgsHistorico {
     /// Filtra o nome da conversa ou o texto da página.
     #[arg(long, default_value = "", allow_hyphen_values = true)]
     q: String,
+    /// Com o `--id` de uma chamada, inclui as falas da transcrição em `chamada.itens`.
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true",
+          default_value = "false", value_parser = bool_go)]
+    detalhe: bool,
     /// Somente as enquetes da página.
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true",
           default_value = "false", value_parser = bool_go)]
@@ -48,7 +52,7 @@ struct ArgsHistorico {
     extras: Vec<String>,
 }
 
-/// `zap historico --conta <conta> [--conversa JID] [--id ID] [--enquetes] [--q texto]
+/// `zap historico --conta <conta> [--conversa JID] [--id ID [--detalhe]] [--enquetes] [--q texto]
 /// [--antes seq] [--limite N]`: imprime em JSON as conversas, uma mensagem (`--id`) ou uma página.
 ///
 /// # Errors
@@ -58,7 +62,7 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
     let args: ArgsHistorico = analisar("historico", argumentos, ErroDeFlag::Devolver, ctx)?;
     if !args.extras.is_empty() || !nome_valido(&args.conta) {
         return Err(recusa(
-            "uso: zap historico --conta <conta> [--conversa JID] [--id ID] [--enquetes] [--q texto] [--antes seq]",
+            "uso: zap historico --conta <conta> [--conversa JID] [--id ID [--detalhe]] [--enquetes] [--q texto] [--antes seq]",
         ));
     }
     if !(1..=200).contains(&args.limite) || args.antes < 0 || args.q.len() > MAXIMO_BUSCA {
@@ -66,6 +70,9 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
     }
     if args.conversa.is_empty() && (!args.id.is_empty() || args.antes != 0) {
         return Err(recusa("conversa obrigatória"));
+    }
+    if args.detalhe && args.id.is_empty() {
+        return Err(recusa("--detalhe pede o --id"));
     }
     let caminhos = caminhos_conta(&pasta_de(args.data.clone(), ctx), &args.conta)?;
     let banco = abrir_leitura(&caminhos.historico, &caminho_chave(ctx.ambiente))?;
@@ -78,13 +85,28 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
     } else if args.id.is_empty() {
         serde_json::to_string(&pagina(&banco, args)?)?
     } else {
-        match banco.mensagem_por_id(&args.conversa, &args.id) {
+        let mensagem = match banco.mensagem_por_id(&args.conversa, &args.id) {
             Err(ErroHistorico::NaoEncontrado) => return Err(recusa("mensagem não encontrada")),
-            mensagem => serde_json::to_string(&mensagem?)?,
+            mensagem => mensagem?,
+        };
+        if args.detalhe && mensagem.chamada.is_some() {
+            detalhe_da_chamada(&banco, &mensagem)?
+        } else {
+            serde_json::to_string(&mensagem)?
         }
     };
     writeln!(ctx.saida, "{json}")?;
     Ok(())
+}
+
+/// A linha da chamada com as falas da transcrição em `chamada.itens`.
+fn detalhe_da_chamada(banco: &Historico, mensagem: &MensagemUI) -> Result<String, ErroCli> {
+    let mut json = serde_json::to_value(mensagem)?;
+    if let Some(chamada) = json.get_mut("chamada").and_then(|c| c.as_object_mut()) {
+        let itens = banco.transcricao(&mensagem.id)?;
+        chamada.insert("itens".to_owned(), serde_json::to_value(itens)?);
+    }
+    Ok(json.to_string())
 }
 
 fn recusa(texto: &str) -> ErroCli {
@@ -168,7 +190,7 @@ mod tests {
             (r.codigo, r.erro.as_str()),
             (
                 1,
-                "erro: uso: zap historico --conta <conta> [--conversa JID] [--id ID] [--enquetes] [--q texto] [--antes seq]\n"
+                "erro: uso: zap historico --conta <conta> [--conversa JID] [--id ID [--detalhe]] [--enquetes] [--q texto] [--antes seq]\n"
             )
         );
     }
@@ -187,13 +209,17 @@ mod tests {
             "m1",
             "domingo",
         );
-        let casos: [(&[&str], &str); 4] = [
+        let casos: [(&[&str], &str); 5] = [
             (
                 &["--limite", "0"],
                 "erro: limite (1..200), antes ou busca inválidos\n",
             ),
             (&["--antes", "3"], "erro: conversa obrigatória\n"),
             (&["--id", "m1"], "erro: conversa obrigatória\n"),
+            (
+                &["--conversa", "grupo@g.us", "--detalhe"],
+                "erro: --detalhe pede o --id\n",
+            ),
             (
                 &["--conversa", "grupo@g.us", "--id", "m2"],
                 "erro: mensagem não encontrada\n",
@@ -267,6 +293,81 @@ mod tests {
         assert_eq!(
             ler(&["--conversa", "grupo@g.us", "--q", "DOMINGO"])["mensagens"][0]["id"],
             "m1"
+        );
+    }
+
+    /// A linha da chamada sai na página com a situação e a duração; `--detalhe` com o `--id`
+    /// dela traz as falas da transcrição.
+    #[test]
+    fn historico_chamada_mostra_a_linha_e_a_transcricao() {
+        let (raiz, config) = (
+            tempfile::tempdir().expect("pasta"),
+            tempfile::tempdir().expect("config"),
+        );
+        let banco = raiz.path().join("historico.db");
+        historico_com(&banco, config.path(), "a@s.whatsapp.net", "m1", "oi");
+        let chave = zap_historico::Chave::carregar_ou_criar(
+            &config.path().join("zap").join("chave"),
+            &banco,
+        )
+        .expect("chave");
+        let historico = zap_historico::Historico::abrir(&banco, &chave).expect("histórico");
+        historico
+            .gravar_chamada(&zap_historico::RegistroChamada {
+                conversa: "a@s.whatsapp.net".to_owned(),
+                id: "C1".to_owned(),
+                de_mim: false,
+                em: 200,
+                situacao: zap_historico::SituacaoChamada::Atendida,
+                duracao: 42,
+            })
+            .expect("chamada");
+        let fala = zap_api::ItemTranscricao {
+            quem: "pessoa".to_owned(),
+            texto: "bom dia".to_owned(),
+            em_ms: 1500,
+        };
+        historico
+            .gravar_transcricao("C1", std::slice::from_ref(&fala))
+            .expect("transcrição");
+        drop(historico);
+        let ler = |pedido: &[&str]| -> serde_json::Value {
+            let base = [
+                "historico",
+                "--data",
+                texto(raiz.path()),
+                "--conta",
+                "pessoal",
+                "--conversa",
+                "a@s.whatsapp.net",
+            ];
+            let r = rodar(
+                &[&base, pedido].concat(),
+                "",
+                &[("XDG_CONFIG_HOME", texto(config.path()))],
+                &SocketFalso::default(),
+            );
+            assert_eq!(r.codigo, 0, "{r:?}");
+            serde_json::from_str(&r.saida).expect("JSON")
+        };
+        let linha = &ler(&[])["mensagens"][0];
+        assert_eq!(
+            (&linha["tipo"], &linha["texto"], &linha["chamada"]),
+            (
+                &serde_json::json!("chamada"),
+                &serde_json::json!("Chamada de voz"),
+                &serde_json::json!({"situacao": "atendida", "duracao": 42, "transcricao": true})
+            )
+        );
+        let detalhe = ler(&["--id", "C1", "--detalhe"]);
+        assert_eq!(
+            detalhe["chamada"]["itens"],
+            serde_json::json!([{"quem": "pessoa", "texto": "bom dia", "em_ms": 1500}])
+        );
+        assert_eq!(
+            ler(&["--id", "C1"])["chamada"].get("itens"),
+            None,
+            "sem --detalhe, só a linha"
         );
     }
 }
