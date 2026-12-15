@@ -12,7 +12,7 @@
 //! - Texto do agente: `{"tipo":"desligar","id"}`.
 //! - WebSocket fechado com chamada em andamento: a conta desliga, e o registro fica com a duração.
 //!
-//! `POST /agente/ligar {motivo}` liga para o dono e responde quando a chamada acaba;
+//! `POST /agente/ligar {motivo}` liga para o dono e responde no atendimento, na recusa ou no prazo;
 //! `POST /agente/chamadas/transcricao {id, itens}` guarda a transcrição de uma chamada.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -172,6 +172,13 @@ impl PonteChamadas {
         self.travar().is_some()
     }
 
+    /// Fim do serviço: fecha o WebSocket do agente, depois do que já estava na fila dele.
+    pub fn fechar(&self) {
+        if let Some(conexao) = self.travar().as_ref() {
+            let _ = conexao.controle.send(Message::Close(None));
+        }
+    }
+
     /// Liga para `dono` com o `motivo` que vai ao agente no texto `chamada`.
     async fn ligar(
         &self,
@@ -183,7 +190,7 @@ impl PonteChamadas {
         if !self.conectado() {
             return Err(ErroChamada::SemAudio(DESCONECTADO.to_owned()));
         }
-        *travar(&self.nucleo.motivo) = Some(motivo);
+        *travar(&self.nucleo.motivo) = Some(motivo).filter(|m| !m.is_empty());
         let ligacao = chamadas.ligar(dono).await;
         // Sobra quando o ligar falhou antes de abrir o áudio.
         travar(&self.nucleo.motivo).take();
@@ -350,19 +357,22 @@ impl PontaAudio for PonteChamadas {
         })
     }
 
-    fn iniciada(&self, estado: &EstadoChamada) {
+    fn iniciada(&self, estado: &EstadoChamada) -> bool {
         let mut conexao = self.travar();
+        // O áudio abriu com o agente conectado; sem ele agora (caiu ou é outra conexão), a
+        // chamada ficaria sem quem fale.
         let Some(conexao) = conexao.as_mut() else {
-            return;
+            return false;
         };
         let Some(chamada) = conexao.chamada.as_mut().filter(|ch| ch.id.is_none()) else {
-            return;
+            return false;
         };
         chamada.id = Some(estado.id.clone());
         // A recebida já foi atendida; a feita espera o dono atender.
         if !chamada.de_mim {
             Self::anunciar(&conexao.controle, chamada);
         }
+        true
     }
 
     fn conectada(&self, estado: &EstadoChamada) {
@@ -502,7 +512,8 @@ async fn sessao(
         };
         match enviar {
             Some(mensagem) => {
-                if socket.send(mensagem).await.is_err() {
+                let fechar = matches!(mensagem, Message::Close(_));
+                if socket.send(mensagem).await.is_err() || fechar {
                     break;
                 }
             }
@@ -537,7 +548,7 @@ impl Ligacoes {
     }
 }
 
-/// `POST /agente/ligar {motivo}`: liga para o dono e responde quando a chamada acaba.
+/// `POST /agente/ligar {motivo}`: liga para o dono e responde no atendimento, na recusa ou no prazo.
 pub(super) async fn ligar(agente: Arc<Agente>, pedido: Pedido) -> Saida {
     let corpo: CorpoLigar = ler(pedido).await?;
     let Some(ligacoes) = agente.ligacoes.as_ref() else {

@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use thiserror::Error;
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 use tokio::time::Instant;
 use wacore_binary::Jid;
 
@@ -76,8 +76,11 @@ pub trait PontaAudio: Send + Sync {
     /// O motivo de não haver áudio (sem dispositivo, sem agente); a chamada não começa.
     async fn abrir(&self, com: &str, de_mim: bool) -> Result<CanaisAudio, String>;
 
-    /// A chamada começou: foi atendida, ou a oferta saiu.
-    fn iniciada(&self, _estado: &EstadoChamada) {}
+    /// A chamada começou: foi atendida, ou a oferta saiu. Com `false`, a ponta já não tem como
+    /// levar a chamada (o agente caiu enquanto ela começava), e a conta desliga.
+    fn iniciada(&self, _estado: &EstadoChamada) -> bool {
+        true
+    }
 
     /// O áudio conectou: os dois lados já se ouvem.
     fn conectada(&self, _estado: &EstadoChamada) {}
@@ -114,7 +117,7 @@ pub enum ResultadoLigacao {
     Recusada,
 }
 
-/// Uma chamada feita: o ID e o resultado, que chega quando ela acaba.
+/// Uma chamada feita: o ID e o resultado, que chega no atendimento ou, sem ele, quando ela acaba.
 #[derive(Debug)]
 pub struct Ligacao {
     pub id: String,
@@ -163,6 +166,8 @@ struct Nucleo {
     encerrando: Mutex<HashSet<String>>,
     /// As chamadas que a ponta mandou ignorar, para o fim delas também não virar registro.
     ignoradas: Mutex<HashSet<String>>,
+    /// Avisa cada chamada concluída, para o fim do serviço esperar o registro.
+    concluida: Notify,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -251,6 +256,7 @@ impl Chamadas {
                 ativa: Mutex::new(None),
                 encerrando: Mutex::default(),
                 ignoradas: Mutex::default(),
+                concluida: Notify::new(),
             }),
         }
     }
@@ -326,9 +332,13 @@ impl Chamadas {
             alca.desligar().await;
             return Err(ErroChamada::NaoTocando(id.to_owned()));
         };
-        self.acompanhar(id.to_owned(), alca);
-        self.nucleo.ponta.iniciada(&estado);
+        self.acompanhar(id.to_owned(), Arc::clone(&alca));
+        let levada = self.nucleo.ponta.iniciada(&estado);
         self.publicar(estado);
+        if !levada {
+            log::warn!("chamada {id} sem quem leve o áudio: desligada");
+            alca.desligar().await;
+        }
         Ok(())
     }
 
@@ -403,6 +413,23 @@ impl Chamadas {
         }
     }
 
+    /// Fim do serviço: desliga a chamada em andamento (a que toca é recusada) e espera o registro
+    /// dela.
+    pub async fn encerrar(&self) {
+        match self.desligar().await {
+            Ok(()) | Err(ErroChamada::SemChamada) => {}
+            Err(erro) => log::warn!("erro ao desligar a chamada no fim do serviço: {erro}"),
+        }
+        loop {
+            // Criado antes de olhar: a conclusão que vier depois da olhada acorda a espera.
+            let concluida = self.nucleo.concluida.notified();
+            if self.travar().is_none() && travar(&self.nucleo.encerrando).is_empty() {
+                return;
+            }
+            concluida.await;
+        }
+    }
+
     /// Liga ou desliga o mudo da chamada em andamento.
     ///
     /// # Errors
@@ -429,7 +456,7 @@ impl Chamadas {
     }
 
     /// Liga para a conversa direta `para`. Volta assim que a oferta sai; o resultado chega na
-    /// [`Ligacao`] quando a chamada acaba.
+    /// [`Ligacao`] no atendimento ou, sem ele, quando a chamada acaba.
     ///
     /// # Errors
     ///
@@ -495,10 +522,14 @@ impl Chamadas {
             a.resultado = Some(enviar);
             a.estado(Fase::Chamando.nome())
         };
-        self.acompanhar(id.clone(), alca);
+        self.acompanhar(id.clone(), Arc::clone(&alca));
         self.prazo_de_atender(id.clone());
-        self.nucleo.ponta.iniciada(&estado);
+        let levada = self.nucleo.ponta.iniciada(&estado);
         self.publicar(estado);
+        if !levada {
+            log::warn!("chamada {id} sem quem leve o áudio: desligada");
+            alca.desligar().await;
+        }
         Ok(Ligacao { id, resultado })
     }
 
@@ -616,6 +647,10 @@ impl Chamadas {
             ativa.as_mut().filter(|a| a.id == id).map(|a| {
                 a.conectada.get_or_insert((Instant::now(), agora));
                 a.fase = Fase::EmChamada;
+                // Quem ligou sabe do atendimento já, sem esperar a conversa acabar.
+                if let Some(enviar) = a.resultado.take() {
+                    let _ = enviar.send(ResultadoLigacao::Atendida);
+                }
                 a.estado(Fase::EmChamada.nome())
             })
         };
@@ -719,6 +754,7 @@ impl Chamadas {
         }
         self.nucleo.ponta.encerrada(&ativa.id, situacao, motivo);
         self.publicar(estado);
+        self.nucleo.concluida.notify_waiters();
     }
 
     /// Grava a linha da chamada e, quando é nova, publica a mensagem e a conversa.

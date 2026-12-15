@@ -33,6 +33,7 @@ const TETO: Duration = Duration::from_secs(5);
 struct Ponte {
     a: AmbienteAgente,
     chamadas: Chamadas,
+    ponte: PonteChamadas,
     socket: PathBuf,
     parar: oneshot::Sender<()>,
     servidor: JoinHandle<std::io::Result<()>>,
@@ -44,7 +45,7 @@ impl Ponte {
         let mut a = AmbienteAgente::novo();
         let ponte = PonteChamadas::nova(a.base.servico.clone());
         let chamadas = Chamadas::nova(a.base.servico.clone(), Arc::new(ponte.clone()));
-        let servidor = a.com_chamadas(chamadas.clone(), ponte);
+        let servidor = a.com_chamadas(chamadas.clone(), ponte.clone());
         let pasta = tempfile::tempdir().expect("pasta do socket");
         let socket = pasta.path().join("zap.sock");
         let trava = travar_instancia(pasta.path()).expect("trava");
@@ -61,6 +62,7 @@ impl Ponte {
         Self {
             a,
             chamadas,
+            ponte,
             socket,
             parar,
             servidor,
@@ -144,6 +146,24 @@ async fn texto(agente: &mut Agente) -> Value {
     })
     .await
     .expect("texto do zap")
+}
+
+/// O próximo texto do zap ao agente, ou `None` quando o zap fecha o WebSocket.
+async fn texto_ou_fim(agente: &mut Agente) -> Option<Value> {
+    tokio::time::timeout(TETO, async {
+        loop {
+            match agente.next().await {
+                Some(Ok(Message::Text(texto))) => {
+                    return Some(serde_json::from_str(&texto).expect("texto em JSON"));
+                }
+                Some(Ok(Message::Binary(_))) => {}
+                Some(Ok(Message::Close(_))) | None => return None,
+                outro => panic!("o WebSocket falhou: {outro:?}"),
+            }
+        }
+    })
+    .await
+    .expect("texto ou fim do zap")
 }
 
 /// O próximo quadro de áudio do zap ao agente.
@@ -238,6 +258,65 @@ async fn ponte_chamada_entrada_do_dono_passa_audio_e_o_agente_desliga() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn ponte_chamada_fim_do_servico_desliga_avisa_o_agente_e_fecha() {
+    let p = Ponte::nova().await;
+    let mut agente = p.agente().await;
+    p.chegar("C1", DONO_AGENTE).await;
+    texto(&mut agente).await;
+    let falsa = p.a.base.motor.chamada("C1").expect("atendida no motor");
+    falsa.conectar();
+
+    tokio::time::timeout(TETO, p.chamadas.encerrar())
+        .await
+        .expect("a chamada acaba registrada");
+    p.ponte.fechar();
+
+    assert!(falsa.desligada(), "a conta desligou a chamada");
+    assert_eq!(p.registro(DONO_AGENTE, "C1").0, "atendida");
+    assert_eq!(
+        texto_ou_fim(&mut agente).await,
+        Some(json!({"tipo": "fim", "id": "C1", "motivo": "desligou"}))
+    );
+    assert_eq!(
+        texto_ou_fim(&mut agente).await,
+        None,
+        "o zap fechou o WebSocket"
+    );
+    p.encerrar().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn ponte_chamada_agente_que_cai_antes_do_inicio_nao_fica_com_a_chamada() {
+    use zap_servico::PontaAudio as _;
+
+    let p = Ponte::nova().await;
+    let agente = p.agente().await;
+    // O áudio abriu para a chamada, mas o agente caiu antes de ela começar.
+    let _canais = p.ponte.abrir(DONO_AGENTE, true).await.expect("áudio");
+    drop(agente);
+    tokio::time::timeout(TETO, async {
+        while p.ponte.conectado() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("a vaga fica livre");
+
+    let estado = EstadoChamada {
+        estado: "chamando".to_owned(),
+        id: "C1".to_owned(),
+        com: DONO_AGENTE.to_owned(),
+        de_mim: true,
+        ..EstadoChamada::default()
+    };
+    assert!(
+        !p.ponte.iniciada(&estado),
+        "sem o agente, a ponte não leva a chamada"
+    );
+    p.encerrar().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn ponte_chamada_recusa_sem_agente_sem_autorizacao_e_lid_sem_numero() {
     let p = Ponte::nova().await;
 
@@ -312,16 +391,25 @@ async fn ponte_chamada_ligar_para_o_dono_atendida_e_recusada() {
         texto(&mut agente).await,
         json!({"tipo": "chamada", "id": chamando.id, "com": DONO_AGENTE, "direcao": "saida", "motivo": "lembrete da consulta"})
     );
-    falsa.encerrar(MotivoFim::Desligou);
-    assert_eq!(
-        texto(&mut agente).await,
-        json!({"tipo": "fim", "id": chamando.id, "motivo": "desligou"})
-    );
-    let resposta = pedido.await.expect("tarefa do pedido");
+    // O resultado sai no atendimento, com a chamada ainda em andamento.
+    let resposta = tokio::time::timeout(Duration::from_secs(60), pedido)
+        .await
+        .expect("o resultado sai no atendimento")
+        .expect("tarefa do pedido");
     assert_eq!(resposta.status, 200, "{resposta:?}");
     assert_eq!(
         corpo(&resposta),
         json!({"resultado": "atendida", "id": chamando.id})
+    );
+    assert_eq!(
+        p.chamadas.estado().map(|e| e.estado).as_deref(),
+        Some("em_chamada"),
+        "a chamada segue depois da resposta"
+    );
+    falsa.encerrar(MotivoFim::Desligou);
+    assert_eq!(
+        texto(&mut agente).await,
+        json!({"tipo": "fim", "id": chamando.id, "motivo": "desligou"})
     );
 
     let pedido = p.a.post_solto("/agente/ligar", r#"{"motivo":"de novo"}"#);

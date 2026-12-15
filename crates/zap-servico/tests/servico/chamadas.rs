@@ -31,6 +31,8 @@ type ConferirLinha = Box<dyn Fn(&str) -> bool + Send + Sync>;
 #[derive(Default)]
 struct PontaFalsa {
     recusar: bool,
+    /// O `iniciada` diz que a ponta já não leva a chamada (o agente caiu).
+    sem_ponta: bool,
     /// Os canais entregues ao motor e o ouvido de cada um, vivos até o fim do teste.
     abertas: Mutex<Vec<(CanaisAudio, async_channel::Receiver<Vec<i16>>)>>,
     encerradas: Mutex<Vec<(String, SituacaoChamada)>>,
@@ -79,6 +81,10 @@ impl PontaAudio for PontaFalsa {
             .expect("trava")
             .push((canais.clone(), ouvido));
         Ok(canais)
+    }
+
+    fn iniciada(&self, _estado: &EstadoChamada) -> bool {
+        !self.sem_ponta
     }
 
     fn encerrada(&self, id: &str, situacao: SituacaoChamada, _motivo: MotivoFim) {
@@ -277,6 +283,59 @@ async fn estado_chamada_feita_sem_resposta_e_desligada_no_prazo() {
         t.registro(MARCOS, &ligacao.id),
         ("perdida".to_owned(), 0, true)
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn estado_chamada_sem_ponta_no_inicio_e_desligada() {
+    let t = Teste::com_ponta(PontaFalsa {
+        sem_ponta: true,
+        ..PontaFalsa::default()
+    });
+
+    let ligacao = t.chamadas.ligar(MARCOS).await.expect("ligar");
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), ligacao.resultado)
+            .await
+            .expect("a chamada sem ponta acaba logo")
+            .expect("resultado"),
+        ResultadoLigacao::NaoAtendida
+    );
+    let falsa = t.base.motor.chamada(&ligacao.id).expect("chamada feita");
+    assert!(falsa.desligada(), "a conta desligou a chamada feita");
+
+    t.chegar("C2", LIA).await;
+    t.chamadas.atender("C2").await.expect("atender");
+    let falsa = t.base.motor.chamada("C2").expect("chamada atendida");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !falsa.desligada() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("a conta desligou a chamada atendida");
+}
+
+#[tokio::test(start_paused = true)]
+async fn estado_chamada_fim_do_servico_desliga_e_grava() {
+    let mut t = Teste::novo();
+    t.chegar("C1", MARCOS).await;
+    t.chamadas.atender("C1").await.expect("atender");
+    let falsa = t.base.motor.chamada("C1").expect("chamada atendida");
+    falsa.conectar();
+    while t.estado().await.conectada_em == 0 {}
+    tokio::time::advance(Duration::from_secs(20)).await;
+
+    tokio::time::timeout(Duration::from_secs(5), t.chamadas.encerrar())
+        .await
+        .expect("a chamada acaba registrada");
+
+    assert!(falsa.desligada());
+    assert_eq!(t.registro(MARCOS, "C1"), ("atendida".to_owned(), 20, false));
+    assert!(t.chamadas.estado().is_none(), "a conta ficou livre");
+    // Sem chamada, volta na hora.
+    tokio::time::timeout(Duration::from_secs(5), t.chamadas.encerrar())
+        .await
+        .expect("sem chamada");
 }
 
 #[tokio::test(start_paused = true)]

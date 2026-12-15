@@ -42,10 +42,11 @@ impl PontaAudio for AudioDoSistema {
         Ok(canais)
     }
 
-    fn iniciada(&self, estado: &EstadoChamada) {
+    fn iniciada(&self, estado: &EstadoChamada) -> bool {
         if let Some(aberta) = self.travar().as_mut().filter(|a| a.id.is_none()) {
             aberta.id = Some(estado.id.clone());
         }
+        true
     }
 
     fn encerrada(&self, id: &str, _situacao: SituacaoChamada, _motivo: MotivoFim) {

@@ -67,6 +67,9 @@ pub(crate) struct Opcoes {
 /// processo aos 90 s. Envio cortado no meio já é incerto, e a agenda não o repete.
 const PRAZO_ENCERRAMENTO: Duration = Duration::from_secs(10);
 
+/// Quanto o fim do serviço espera a chamada em andamento acabar registrada.
+const PRAZO_CHAMADA_NO_FIM: Duration = Duration::from_secs(3);
+
 /// O envio dos agendamentos da conta dos agentes pelo socket dela, a partir da agenda da conta
 /// pessoal.
 struct EnvioAgentes {
@@ -348,6 +351,9 @@ async fn conectado(
 struct Montagem {
     servidor: Servidor,
     gravador: Gravador,
+    chamadas: Chamadas,
+    /// A ponte de áudio da conta de agente.
+    ponte_audio: Option<PonteChamadas>,
 }
 
 /// Monta o gravador (ligado à ponte), as ações, a automação e as rotas da conta.
@@ -422,12 +428,12 @@ async fn montar(
     let servidor = if agente {
         let perfil = PerfilAgentes::novo(servico.clone(), pasta.join("perfil-backups"));
         let mut rotas = Agente::novo(servico, acoes, midias, opcoes.raiz.clone(), conta.nome());
-        if let Some(ponte_audio) = ponte_audio {
-            rotas = rotas.com_chamadas(chamadas.clone(), ponte_audio);
+        if let Some(ponte_audio) = &ponte_audio {
+            rotas = rotas.com_chamadas(chamadas.clone(), ponte_audio.clone());
         }
         Servidor::novo(api.com_perfil(perfil))
             .com_agente(rotas)
-            .com_chamadas(chamadas, false)
+            .com_chamadas(chamadas.clone(), false)
     } else {
         let mut agenda = Agendador::novo(servico, Arc::new(acoes));
         if conta.papel() == Papel::Principal {
@@ -440,9 +446,14 @@ async fn montar(
             let agenda = agenda.clone();
             async move { agenda.executar().await }
         });
-        Servidor::novo(api.com_agenda(agenda)).com_chamadas(chamadas, true)
+        Servidor::novo(api.com_agenda(agenda)).com_chamadas(chamadas.clone(), true)
     };
-    Ok(Montagem { servidor, gravador })
+    Ok(Montagem {
+        servidor,
+        gravador,
+        chamadas,
+        ponte_audio,
+    })
 }
 
 /// A conta de `opcoes` com o papel dela: a pessoal é a principal; outra é de agente quando tem o
@@ -481,7 +492,12 @@ async fn atender(
     parada: impl Future<Output = ()>,
     pronto: impl FnOnce(),
 ) -> Result<(), ErroCli> {
-    let Montagem { servidor, gravador } = montagem;
+    let Montagem {
+        servidor,
+        gravador,
+        chamadas,
+        ponte_audio,
+    } = montagem;
     let escuta = Escuta::abrir(&caminhos.socket, trava).await?;
     let (parar, encerrar) = oneshot::channel::<()>();
     let mut servindo = tokio::spawn(servidor.servir(escuta, async move {
@@ -497,6 +513,16 @@ async fn atender(
         motivo = gravador.fim() => Err(ErroCli::Encerramento(motivo)),
         servido = &mut servindo => return servido_ou_panico(servido),
     };
+    // Antes de fechar o socket: a chamada em andamento acaba registrada e o agente sabe do fim.
+    if tokio::time::timeout(PRAZO_CHAMADA_NO_FIM, chamadas.encerrar())
+        .await
+        .is_err()
+    {
+        log::warn!("a chamada em andamento não acabou no prazo do encerramento");
+    }
+    if let Some(ponte_audio) = &ponte_audio {
+        ponte_audio.fechar();
+    }
     let _ = parar.send(());
     servido_ou_panico(servindo.await)?;
     resultado
