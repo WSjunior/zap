@@ -300,3 +300,129 @@ async fn entrega_recebe_o_envio_aceito_antes_da_resposta_e_nunca_o_recusado() {
     );
     assert_eq!(entregues[0].id, "ID-1");
 }
+
+fn canais_de_teste() -> (
+    zap_motor_contrato::CanaisAudio,
+    async_channel::Sender<Vec<i16>>,
+    async_channel::Receiver<Vec<i16>>,
+) {
+    let (microfone_tx, microfone_rx) = async_channel::bounded(5);
+    let (alto_tx, alto_rx) = async_channel::bounded(zap_motor_contrato::PEDACOS_NO_ALTO_FALANTE);
+    let canais = zap_motor_contrato::CanaisAudio {
+        microfone: microfone_rx,
+        alto_falante: alto_tx,
+    };
+    (canais, microfone_tx, alto_rx)
+}
+
+#[tokio::test]
+async fn chamada_entrada_atendida_liga_o_audio_e_grava_mudo_e_desligar() {
+    use zap_motor_contrato::{EventoChamada, MotivoFim};
+
+    let falso = MotorFalso::default();
+    let recebida = falso.chamar_entrada("CHAMADA1", contato());
+    assert_eq!(recebida.id, "CHAMADA1");
+    assert_eq!(recebida.de, contato());
+    let (canais, microfone, alto_falante) = canais_de_teste();
+
+    let alca = falso.atender("CHAMADA1", canais).await.expect("atender");
+    let chamada = falso.chamada("CHAMADA1").expect("chamada registrada");
+    assert!(!chamada.saida());
+    assert_eq!(chamada.com(), &contato());
+
+    microfone.send(vec![7; 960]).await.expect("microfone");
+    assert_eq!(
+        chamada.microfone().recv().await.expect("quadro"),
+        vec![7; 960]
+    );
+    chamada
+        .alto_falante()
+        .send(vec![3; 320])
+        .await
+        .expect("fala");
+    assert_eq!(alto_falante.recv().await.expect("pedaço"), vec![3; 320]);
+
+    chamada.conectar();
+    assert_eq!(alca.eventos().recv().await, Ok(EventoChamada::Conectada));
+    alca.mudo(true).await.expect("mudo");
+    assert!(chamada.mudo());
+
+    alca.desligar().await;
+    assert!(chamada.desligada());
+    assert_eq!(
+        alca.eventos().recv().await,
+        Ok(EventoChamada::Encerrada(MotivoFim::Desligou))
+    );
+    assert!(alca.eventos().recv().await.is_err(), "nada depois do fim");
+    assert!(
+        matches!(alca.mudo(false).await, Err(ErroMotor::PedidoInvalido(_))),
+        "mudo depois do fim"
+    );
+}
+
+#[tokio::test]
+async fn chamada_entrada_que_nao_toca_nao_atende_nem_recusa() {
+    let falso = MotorFalso::default();
+    let (canais, _microfone, _alto) = canais_de_teste();
+
+    assert!(matches!(
+        falso.atender("NENHUMA", canais).await,
+        Err(ErroMotor::PedidoInvalido(_))
+    ));
+    assert!(matches!(
+        falso.recusar("NENHUMA").await,
+        Err(ErroMotor::PedidoInvalido(_))
+    ));
+}
+
+#[tokio::test]
+async fn chamada_entrada_recusada_para_de_tocar() {
+    let falso = MotorFalso::default();
+    falso.chamar_entrada("CHAMADA1", contato());
+
+    falso.recusar("CHAMADA1").await.expect("recusar");
+
+    let (canais, _microfone, _alto) = canais_de_teste();
+    assert!(falso.atender("CHAMADA1", canais).await.is_err());
+    assert!(falso.chamada("CHAMADA1").is_none());
+}
+
+#[tokio::test]
+async fn chamada_entrada_com_falha_programada_no_atender_devolve_o_erro() {
+    let falso = MotorFalso::default();
+    falso.chamar_entrada("CHAMADA1", contato());
+    falso.programar::<Result<(), ErroMotor>>("atender", Err(ErroMotor::Desconectado));
+    let (canais, _microfone, _alto) = canais_de_teste();
+
+    assert!(matches!(
+        falso.atender("CHAMADA1", canais).await,
+        Err(ErroMotor::Desconectado)
+    ));
+    falso
+        .recusar("CHAMADA1")
+        .await
+        .expect("a chamada continua tocando depois da falha");
+}
+
+#[tokio::test]
+async fn chamada_saida_ganha_id_em_sequencia_e_acaba_do_outro_lado() {
+    use zap_motor_contrato::{EventoChamada, MotivoFim};
+
+    let falso = MotorFalso::default();
+    let (canais, _microfone, _alto) = canais_de_teste();
+
+    let alca = falso.ligar(&contato(), canais).await.expect("ligar");
+    assert_eq!(alca.id(), "SAIDA1");
+    let chamada = falso.ultima_chamada().expect("chamada registrada");
+    assert!(chamada.saida());
+    assert_eq!(chamada.com(), &contato());
+
+    chamada.encerrar(MotivoFim::Recusada);
+    chamada.encerrar(MotivoFim::Queda);
+    assert_eq!(
+        alca.eventos().recv().await,
+        Ok(EventoChamada::Encerrada(MotivoFim::Recusada))
+    );
+    assert!(alca.eventos().recv().await.is_err(), "um fim só");
+    assert!(!chamada.desligada(), "quem acabou foi o outro lado");
+}

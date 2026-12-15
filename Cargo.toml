@@ -82,7 +82,8 @@ zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
 
 # Motor: whatsapp-rust por git, fixada no commit 79fdb00 do main (13/12/2026). A 0.8.0 do crates.io
 # (30/11/2026) não tem as correções posteriores, como a do erro 400 no envio para grupo (07/12/2026,
-# issues #2233 e #2247). Os crates do mesmo repositório ficam no mesmo commit. Sem `voip`; `ring` é o
+# issues #2233 e #2247). Os crates do mesmo repositório ficam no mesmo commit. `voip` traz as chamadas de
+# voz (a libopus é compilada com cmake); `ring` é o
 # provedor de criptografia do transporte e do cliente HTTP (sem ele, `MissingCryptoProvider`). O
 # storage entra sem o `bundled-sqlite`: o SQLite do grafo é o SQLCipher do rusqlite.
 wacore-binary = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "79fdb0087ef76329b8fe136fbb5346d1c7207428" }
@@ -94,6 +95,7 @@ whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "79fd
     "tokio-native",
     "ureq-client",
     "ring",
+    "voip",
 ] }
 # Para o zap-servico: a configuração de TLS (`ring`) do cliente HTTP do motor, nas fotos de perfil.
 whatsapp-rust-ureq-http-client = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "79fdb0087ef76329b8fe136fbb5346d1c7207428", default-features = false, features = ["ring"] }

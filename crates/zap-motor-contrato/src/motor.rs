@@ -12,6 +12,7 @@ use wacore_binary::Jid;
 use waproto::whatsapp as wa;
 
 use crate::app_state::{ColecaoAppState, ModoRessincronizacao, RelatorioSincronizacao, Silencio};
+use crate::chamada::{AlcaChamada, CanaisAudio};
 use crate::conta::{
     CategoriaPrivacidade, ConfiguracaoPrivacidade, InfoCanal, InfoUsuario, ParLidTelefone,
     ResultadoNumero,
@@ -646,6 +647,42 @@ pub trait Motor: Send + Sync {
         em_segundos: i64,
         quantidade: i32,
     ) -> Result<String, ErroMotor>;
+
+    // Chamadas.
+
+    /// Atende a chamada `id`, que está tocando, com voz em Opus.
+    /// Motor: `client.voip().accept(..).audio_opus(..).start()` (`src/client/voip.rs:479`).
+    ///
+    /// # Errors
+    ///
+    /// A chamada não está mais tocando ou a montagem da mídia falhou.
+    async fn atender(
+        &self,
+        id: &str,
+        audio: CanaisAudio,
+    ) -> Result<Box<dyn AlcaChamada>, ErroMotor>;
+
+    /// Recusa a chamada `id`, que está tocando. Sem motivo: a whatsapp-rust não manda "ocupado".
+    /// Motor: `client.voip().reject(..)` (`src/client/voip.rs:414`).
+    ///
+    /// # Errors
+    ///
+    /// A chamada não está mais tocando ou sem conexão.
+    async fn recusar(&self, id: &str) -> Result<(), ErroMotor>;
+
+    /// Liga para `para` (voz 1:1, Opus). A alça volta assim que a oferta sai; o atendimento chega
+    /// como [`crate::EventoChamada::Conectada`]. A whatsapp-rust não tem prazo de toque: quem liga
+    /// desliga quando cansar de esperar.
+    /// Motor: `client.voip().call(..).audio_opus(..).start()` (`src/client/voip.rs:490`).
+    ///
+    /// # Errors
+    ///
+    /// Sem conexão ou a oferta foi recusada pelo servidor.
+    async fn ligar(
+        &self,
+        para: &Jid,
+        audio: CanaisAudio,
+    ) -> Result<Box<dyn AlcaChamada>, ErroMotor>;
 }
 
 /// Gravação durável das mensagens recebidas, que o serviço implementa e o motor chama antes de

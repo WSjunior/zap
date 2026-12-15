@@ -28,6 +28,7 @@
 //! [`Jid`]: wacore_binary::Jid
 
 mod app_state;
+mod chamada;
 mod conta;
 mod erro;
 mod eventos;
@@ -38,6 +39,10 @@ mod motor;
 
 pub use app_state::{ColecaoAppState, ModoRessincronizacao, RelatorioSincronizacao, Silencio};
 pub use async_trait::async_trait;
+pub use chamada::{
+    AMOSTRAS_POR_PEDACO, AMOSTRAS_POR_QUADRO, AlcaChamada, CanaisAudio, ChamadaRecebida,
+    EventoChamada, MotivoFim, PEDACOS_NO_ALTO_FALANTE, TAXA_AUDIO,
+};
 pub use conta::{
     CategoriaPrivacidade, ConfiguracaoPrivacidade, InfoCanal, InfoUsuario, ParLidTelefone,
     ResultadoNumero,

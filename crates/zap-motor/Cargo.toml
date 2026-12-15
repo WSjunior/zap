@@ -16,6 +16,7 @@ log.workspace = true
 # não abre (`cipher_version` vazio).
 rusqlite.workspace = true
 thiserror.workspace = true
+async-channel.workspace = true
 tokio = { workspace = true, features = ["fs", "macros", "rt", "sync"] }
 # Agente HTTP do CDN com prazo sem progresso (ver `src/midia.rs`).
 ureq.workspace = true

@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/WSjunior/zap/main/instalar.sh | bas
 
 O [instalar.sh](instalar.sh) baixa o pacote, confere o checksum, faz o `make instalar` dele e liga o serviço e o ícone; rodar de novo atualiza. As bibliotecas de execução são as mesmas listadas abaixo para os vídeos e o envio de voz.
 
-Pelo código-fonte: precisa do Rust (a versão do `rust-toolchain.toml`), de um compilador C, do `make` e, para os vídeos, dos arquivos de desenvolvimento do `gstreamer` e do `gst-plugins-base`. Para tocar, também o `gst-plugins-good` e o `gst-libav`; para enviar voz e vídeo, o `ffmpeg`.
+Pelo código-fonte: precisa do Rust (a versão do `rust-toolchain.toml`), de um compilador C, do `make`, do `cmake` (a libopus das ligações) e, para os vídeos, dos arquivos de desenvolvimento do `gstreamer` e do `gst-plugins-base`. Para tocar, também o `gst-plugins-good` e o `gst-libav`; para enviar voz e vídeo, o `ffmpeg`.
 
 ```bash
 make install

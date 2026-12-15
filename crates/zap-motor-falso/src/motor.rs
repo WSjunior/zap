@@ -13,13 +13,15 @@ use wacore_binary::Jid;
 use waproto::whatsapp as wa;
 
 use zap_motor_contrato::{
-    AlvoFoto, CategoriaPrivacidade, ColecaoAppState, ConfiguracaoPrivacidade, ConsultaFoto,
-    EntradaGrupo, ErroMotor, EstadoConversa, InfoCanal, InfoGrupo, InfoUsuario, MidiaBaixavel,
-    MidiaEnviada, ModoRessincronizacao, Motor, MudancaParticipantes, ParLidTelefone, PedidoEnvio,
-    Presenca, RefEnquete, RefMensagem, RelatorioSincronizacao, ResultadoEnvio, ResultadoNumero,
-    ResultadoParticipante, Silencio, TamanhoFoto, TipoLeitura, TipoMidia, async_trait,
+    AlcaChamada, AlvoFoto, CanaisAudio, CategoriaPrivacidade, ChamadaRecebida, ColecaoAppState,
+    ConfiguracaoPrivacidade, ConsultaFoto, EntradaGrupo, ErroMotor, EstadoConversa, InfoCanal,
+    InfoGrupo, InfoUsuario, MidiaBaixavel, MidiaEnviada, ModoRessincronizacao, Motor,
+    MudancaParticipantes, ParLidTelefone, PedidoEnvio, Presenca, RefEnquete, RefMensagem,
+    RelatorioSincronizacao, ResultadoEnvio, ResultadoNumero, ResultadoParticipante, Silencio,
+    TamanhoFoto, TipoLeitura, TipoMidia, async_trait,
 };
 
+use crate::chamada::{AlcaFalsa, ChamadaFalsa};
 use crate::download::DownloadFalso;
 
 /// Telefone da conta fictícia do motor falso.
@@ -69,6 +71,9 @@ pub struct MotorFalso {
     prefixo_ids: Mutex<Option<String>>,
     ids_gerados: AtomicUsize,
     entrega: Mutex<Option<Arc<Entrega>>>,
+    tocando: Mutex<HashMap<String, Jid>>,
+    chamadas_voz: Mutex<Vec<Arc<ChamadaFalsa>>>,
+    ids_saida: AtomicUsize,
 }
 
 /// O que a entrega devolve: a espera até a mensagem chegar ao outro lado.
@@ -152,6 +157,42 @@ impl MotorFalso {
         self.enviados.lock().expect("trava dos enviados").clone()
     }
 
+    /// Uma chamada de `de` começa a tocar: `atender` e `recusar` passam a aceitá-la. Devolve o
+    /// que o motor publicaria (`em` zero), para o teste entregar ao serviço como
+    /// [`EventoMotor::ChamadaRecebida`](zap_motor_contrato::EventoMotor::ChamadaRecebida).
+    pub fn chamar_entrada(&self, id: &str, de: Jid) -> ChamadaRecebida {
+        self.tocando
+            .lock()
+            .expect("trava das chamadas tocando")
+            .insert(id.to_owned(), de.clone());
+        ChamadaRecebida {
+            id: id.to_owned(),
+            de,
+            video: false,
+            grupo: false,
+            em: 0,
+        }
+    }
+
+    /// A chamada atendida ou feita com esse ID.
+    pub fn chamada(&self, id: &str) -> Option<Arc<ChamadaFalsa>> {
+        self.chamadas_voz
+            .lock()
+            .expect("trava das chamadas de voz")
+            .iter()
+            .find(|chamada| chamada.id() == id)
+            .cloned()
+    }
+
+    /// A última chamada atendida ou feita.
+    pub fn ultima_chamada(&self) -> Option<Arc<ChamadaFalsa>> {
+        self.chamadas_voz
+            .lock()
+            .expect("trava das chamadas de voz")
+            .last()
+            .cloned()
+    }
+
     /// A resposta de envio aceito, no modo eco, ou o erro de método sem resposta.
     fn eco(
         &self,
@@ -213,6 +254,15 @@ impl MotorFalso {
         }
     }
 
+    /// Guarda a chamada para o teste e devolve a alça ao serviço.
+    fn guardar(&self, chamada: Arc<ChamadaFalsa>) -> Box<dyn AlcaChamada> {
+        self.chamadas_voz
+            .lock()
+            .expect("trava das chamadas de voz")
+            .push(Arc::clone(&chamada));
+        Box::new(AlcaFalsa(chamada))
+    }
+
     /// Anota a chamada, na ordem em que chegou.
     fn registrar(&self, metodo: &'static str, detalhe: String) {
         self.chamadas
@@ -225,6 +275,10 @@ impl MotorFalso {
 /// JID a partir do texto.
 fn jid(texto: &str) -> Jid {
     texto.parse().expect("JID do motor falso")
+}
+
+fn nao_toca(id: &str) -> ErroMotor {
+    ErroMotor::PedidoInvalido(format!("a chamada {id} não está tocando"))
 }
 
 fn sem_resposta<T>(metodo: &'static str) -> Result<T, ErroMotor> {
@@ -776,5 +830,44 @@ impl Motor for MotorFalso {
             format!("{:?}", (mais_antiga, em_segundos, quantidade)),
             || sem_resposta("pedir_mensagens_antigas"),
         )
+    }
+
+    /// Só atende a chamada que [`MotorFalso::chamar_entrada`] pôs para tocar. A falha programada
+    /// é um `Result<(), ErroMotor>`.
+    async fn atender(
+        &self,
+        id: &str,
+        audio: CanaisAudio,
+    ) -> Result<Box<dyn AlcaChamada>, ErroMotor> {
+        self.responder::<Result<(), ErroMotor>>("atender", format!("{id:?}"), || Ok(()))?;
+        let de = self
+            .tocando
+            .lock()
+            .expect("trava das chamadas tocando")
+            .remove(id)
+            .ok_or_else(|| nao_toca(id))?;
+        Ok(self.guardar(ChamadaFalsa::nova(id.to_owned(), de, false, audio)))
+    }
+
+    async fn recusar(&self, id: &str) -> Result<(), ErroMotor> {
+        self.responder("recusar", format!("{id:?}"), || {
+            self.tocando
+                .lock()
+                .expect("trava das chamadas tocando")
+                .remove(id)
+                .map(drop)
+                .ok_or_else(|| nao_toca(id))
+        })
+    }
+
+    /// Os IDs saem `SAIDA1`, `SAIDA2`... A falha programada é um `Result<(), ErroMotor>`.
+    async fn ligar(
+        &self,
+        para: &Jid,
+        audio: CanaisAudio,
+    ) -> Result<Box<dyn AlcaChamada>, ErroMotor> {
+        self.responder::<Result<(), ErroMotor>>("ligar", format!("{para:?}"), || Ok(()))?;
+        let id = format!("SAIDA{}", self.ids_saida.fetch_add(1, Ordering::SeqCst) + 1);
+        Ok(self.guardar(ChamadaFalsa::nova(id, para.clone(), true, audio)))
     }
 }

@@ -5,8 +5,10 @@
 //! dois alvos do `zap-servico` o usam, os testes de integração (`tests/servico`) e o binário de
 //! teste `examples/decisao_integrada.rs`, e alvos diferentes não compartilham módulo.
 
+mod chamada;
 mod download;
 mod motor;
 
+pub use chamada::ChamadaFalsa;
 pub use download::DownloadFalso;
 pub use motor::{Chamada, EsperaEntrega, LID_PROPRIO, MotorFalso, TELEFONE_PROPRIO};

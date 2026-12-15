@@ -8,6 +8,7 @@
 //! ([`ErroMotor::ReferenciaInvalida`]). O resto fica como [`ErroMotor::Motor`], com o texto da
 //! biblioteca.
 
+use whatsapp_rust::client::CallError;
 use whatsapp_rust::client::ClientError;
 use whatsapp_rust::download::ClientDownloadError;
 use whatsapp_rust::upload::ClientUploadError;
@@ -296,6 +297,15 @@ fn estado_do_cliente(erro: &ClientError) -> ErroMotor {
             codigo: *code,
             texto: text.clone(),
         },
+        outro => ErroMotor::Motor(outro.to_string()),
+    }
+}
+
+/// Erro de uma chamada de voz: o envio segue o do cliente; o resto (oferta que não é chamada,
+/// mídia que não montou) volta como erro do motor, com a mensagem da whatsapp-rust.
+pub(crate) fn erro_chamada(erro: CallError) -> ErroMotor {
+    match erro {
+        CallError::Send(erro) => erro_cliente(erro),
         outro => ErroMotor::Motor(outro.to_string()),
     }
 }

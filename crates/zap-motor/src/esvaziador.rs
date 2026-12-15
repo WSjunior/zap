@@ -21,6 +21,7 @@ use whatsapp_rust::types::events::{ChannelEventHandler, Event};
 
 use zap_motor_contrato::{ErroMotor, EventoMotor, ReceptorEventos, RelatorioSincronizacao};
 
+use crate::chamadas::Ofertas;
 use crate::eventos::converter_evento;
 use crate::historico::Identidade;
 
@@ -44,6 +45,7 @@ pub(crate) struct Esvaziador {
     receptor: Arc<dyn ReceptorEventos>,
     identidade: FonteIdentidade,
     bloqueio: ConsultaBloqueio,
+    ofertas: Ofertas,
 }
 
 impl AvisoFim {
@@ -105,6 +107,7 @@ impl Esvaziador {
     }
 
     fn entregar(&self, evento: &Event) {
+        self.ofertas.observar(evento);
         if let Some(convertido) = converter_evento(evento, &*self.identidade) {
             self.receptor.receber(convertido);
         }
@@ -117,6 +120,7 @@ pub(crate) fn criar_fila(
     receptor: Arc<dyn ReceptorEventos>,
     identidade: FonteIdentidade,
     bloqueio: ConsultaBloqueio,
+    ofertas: Ofertas,
 ) -> (Arc<ChannelEventHandler>, AvisoFim, Esvaziador) {
     // `unbounded`: o `new()` guarda só 256 eventos e descarta o mais novo
     // (`wacore/src/types/events.rs:461-467`), e uma sincronização completa passa disso.
@@ -128,6 +132,7 @@ pub(crate) fn criar_fila(
         receptor,
         identidade,
         bloqueio,
+        ofertas,
     };
     (entrada, AvisoFim(aviso), esvaziador)
 }
@@ -166,6 +171,7 @@ pub(crate) mod tests {
     };
 
     use super::{ConsultaBloqueio, ListaPendente, criar_fila, lista_de_bloqueio};
+    use crate::chamadas::Ofertas;
     use crate::historico::Identidade;
 
     /// Receptor que guarda os eventos na ordem em que chegaram.
@@ -215,6 +221,7 @@ pub(crate) mod tests {
             receptor.clone(),
             Box::new(Identidade::default),
             bloqueio_fixo(Vec::new()),
+            Ofertas::default(),
         );
 
         // O barramento chama o handler sem esperar o consumidor: tudo entra antes de esvaziar.
@@ -237,6 +244,7 @@ pub(crate) mod tests {
             receptor.clone(),
             Box::new(Identidade::default),
             bloqueio_fixo(Vec::new()),
+            Ofertas::default(),
         );
         let relatorio = RelatorioSincronizacao {
             sincronizadas: vec![ColecaoAppState::RegularAlta],
@@ -274,6 +282,7 @@ pub(crate) mod tests {
             Arc::new(ReceptorAvisando(avisos)),
             Box::new(Identidade::default),
             bloqueio_fixo(vec![bloqueado.clone()]),
+            Ofertas::default(),
         );
         let tarefa = tokio::spawn(esvaziador.esvaziar());
 
@@ -324,6 +333,7 @@ pub(crate) mod tests {
             Arc::new(ReceptorAvisando(avisos)),
             Box::new(Identidade::default),
             consulta,
+            Ofertas::default(),
         );
         let tarefa = tokio::spawn(esvaziador.esvaziar());
 

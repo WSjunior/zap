@@ -12,8 +12,8 @@
 //! (nunca emitido), etiquetas, figurinhas, respostas rápidas, `LockChatUpdate`,
 //! `UserStatusMuteUpdate`, `StatusPrivacyUpdate`, `DisableLinkPreviewsUpdate`,
 //! `ChatThemeUpdate`, `ReachoutTimelockUpdate`, `DisappearingModeChanged`, `NewsletterLiveUpdate`,
-//! `ClientExpirationChanged`, `CompanionCodeRequest`, `FullHistorySyncOnDemandResponse` e as
-//! ligações (fora desta entrega).
+//! `ClientExpirationChanged`, `CompanionCodeRequest` e `FullHistorySyncOnDemandResponse`. As
+//! chamadas ficam em [`crate::chamadas`].
 
 use std::sync::Arc;
 
@@ -28,6 +28,7 @@ use zap_motor_contrato::{
     PresencaContato, PresencaConversa, Recibo, RelatorioSincronizacao, TipoRecibo,
 };
 
+use crate::chamadas::converter_chamada;
 use crate::historico::{Identidade, converter_historico};
 use crate::mensagem::{converter_mensagem, converter_origem};
 
@@ -177,6 +178,9 @@ pub(crate) fn converter_evento(
         Event::PairingCodeError(erro) => Some(EventoMotor::PareamentoFalhou {
             motivo: erro.error.clone(),
         }),
+        Event::IncomingCall(_) | Event::MissedCall(_) | Event::CallEndedElsewhere(_) => {
+            converter_chamada(evento)
+        }
         _ => None,
     }
 }

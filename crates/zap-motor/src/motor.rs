@@ -29,14 +29,16 @@ use whatsapp_rust::{
 };
 
 use zap_motor_contrato::{
-    AlvoFoto, CategoriaPrivacidade, ColecaoAppState, ConfiguracaoPrivacidade, ConsultaFoto,
-    EntradaGrupo, ErroMotor, EstadoConversa, GravadorDuravel, InfoCanal, InfoGrupo, InfoUsuario,
-    MidiaBaixavel, MidiaEnviada, ModoRessincronizacao, Motor, MudancaParticipantes, ParLidTelefone,
-    PedidoEnvio, Presenca, ReceptorEventos, RefEnquete, RefMensagem, RelatorioSincronizacao,
-    ResultadoEnvio, ResultadoNumero, ResultadoParticipante, Silencio, TamanhoFoto, TipoLeitura,
-    TipoMidia, async_trait,
+    AlcaChamada, AlvoFoto, CanaisAudio, CategoriaPrivacidade, ColecaoAppState,
+    ConfiguracaoPrivacidade, ConsultaFoto, EntradaGrupo, ErroMotor, EstadoConversa,
+    GravadorDuravel, InfoCanal, InfoGrupo, InfoUsuario, MidiaBaixavel, MidiaEnviada,
+    ModoRessincronizacao, Motor, MudancaParticipantes, ParLidTelefone, PedidoEnvio, Presenca,
+    ReceptorEventos, RefEnquete, RefMensagem, RelatorioSincronizacao, ResultadoEnvio,
+    ResultadoNumero, ResultadoParticipante, Silencio, TamanhoFoto, TipoLeitura, TipoMidia,
+    async_trait,
 };
 
+use crate::chamadas::{AlcaWhatsApp, Ofertas};
 use crate::contas::{
     categoria_do_motor, com_par_lid, configuracao_privacidade, consultar_bloqueio, info_canal,
     info_usuarios, resultado_numero, valor_privacidade,
@@ -56,9 +58,10 @@ use crate::midia::{
 };
 use crate::sessao::abrir_sessao;
 use crate::traducao::{
-    erro_app_state, erro_canal, erro_contato, erro_convite, erro_download, erro_enquete,
-    erro_envio_com_conexao, erro_estado_conversa, erro_grupo, erro_iq, erro_pdo, erro_perfil,
-    erro_presenca, erro_recibo, erro_reenvio, erro_referencia, erro_upload, texto_invalido,
+    erro_app_state, erro_canal, erro_chamada, erro_contato, erro_convite, erro_download,
+    erro_enquete, erro_envio_com_conexao, erro_estado_conversa, erro_grupo, erro_iq, erro_pdo,
+    erro_perfil, erro_presenca, erro_recibo, erro_reenvio, erro_referencia, erro_upload,
+    texto_invalido,
 };
 
 /// Nome com que o motor se apresenta ao WhatsApp (o `os` das device props).
@@ -87,6 +90,8 @@ pub struct MotorWhatsApp {
     execucao: Mutex<Option<BotHandle>>,
     inscricao: Subscription,
     esvaziador: tokio::task::JoinHandle<()>,
+    /// As chamadas que estão tocando, alimentadas pela fila de eventos.
+    ofertas: Ofertas,
 }
 
 impl MotorWhatsApp {
@@ -146,6 +151,7 @@ impl MotorWhatsApp {
             execucao: _,
             inscricao,
             esvaziador,
+            ofertas: _,
         } = self;
         drop(inscricao);
         drop(aviso_fim);
@@ -193,10 +199,12 @@ impl MotorWhatsApp {
         // A presença global é do serviço (o modo anônimo decide); sem isto o motor se anunciaria
         // online a cada reconexão.
         cliente.set_presence_policy(PresencePolicy::Manual);
+        let ofertas = Ofertas::default();
         let (entrada, aviso_fim, esvaziador) = criar_fila(
             receptor,
             fonte_identidade(Arc::downgrade(&cliente)),
             consulta_bloqueio(Arc::downgrade(&cliente)),
+            ofertas.clone(),
         );
         let inscricao = cliente.subscribe_handler(entrada);
         let esvaziador = tokio::spawn(esvaziador.esvaziar());
@@ -207,6 +215,7 @@ impl MotorWhatsApp {
             execucao: Mutex::new(None),
             inscricao,
             esvaziador,
+            ofertas,
         };
         Ok((motor, bot))
     }
@@ -995,6 +1004,55 @@ impl Motor for MotorWhatsApp {
             )
             .await
             .map_err(erro_pdo)
+    }
+
+    async fn atender(
+        &self,
+        id: &str,
+        audio: CanaisAudio,
+    ) -> Result<Box<dyn AlcaChamada>, ErroMotor> {
+        let cliente = &self.cliente;
+        self.ofertas
+            .usar(id, |oferta| async move {
+                let resultado = cliente
+                    .voip()
+                    .accept(&oferta)
+                    .audio_opus(audio.microfone, audio.alto_falante)
+                    .start()
+                    .await
+                    .map(|chamada| {
+                        Box::new(AlcaWhatsApp::nova(chamada, false)) as Box<dyn AlcaChamada>
+                    })
+                    .map_err(erro_chamada);
+                (oferta, resultado)
+            })
+            .await
+    }
+
+    async fn recusar(&self, id: &str) -> Result<(), ErroMotor> {
+        let cliente = &self.cliente;
+        self.ofertas
+            .usar(id, |oferta| async move {
+                let resultado = cliente.voip().reject(&oferta).await.map_err(erro_chamada);
+                (oferta, resultado)
+            })
+            .await
+    }
+
+    async fn ligar(
+        &self,
+        para: &Jid,
+        audio: CanaisAudio,
+    ) -> Result<Box<dyn AlcaChamada>, ErroMotor> {
+        let chamada = self
+            .cliente
+            .voip()
+            .call(para)
+            .audio_opus(audio.microfone, audio.alto_falante)
+            .start()
+            .await
+            .map_err(erro_chamada)?;
+        Ok(Box::new(AlcaWhatsApp::nova(chamada, true)))
     }
 }
 

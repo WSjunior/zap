@@ -10,6 +10,7 @@ use wacore_binary::Jid;
 use waproto::whatsapp as wa;
 
 use crate::app_state::RelatorioSincronizacao;
+use crate::chamada::{ChamadaRecebida, MotivoFim};
 use crate::conta::ParLidTelefone;
 
 /// Um evento do motor, já sem tipos da whatsapp-rust.
@@ -209,6 +210,22 @@ pub enum EventoMotor {
     PareamentoFalhou {
         /// Motivo, só para log e para a mensagem do `zap pair`.
         motivo: String,
+    },
+    /// Uma chamada ao vivo começou a tocar (`Event::IncomingCall` com `CallAction::Offer`). A oferta
+    /// que esperou na fila offline chega só como [`EventoMotor::ChamadaEncerrada`].
+    ChamadaRecebida(ChamadaRecebida),
+    /// Uma chamada recebida acabou sem ser atendida aqui: perdida (`Event::MissedCall`) ou resolvida
+    /// em outro aparelho desta conta (`Event::CallEndedElsewhere`). O fim de uma chamada atendida
+    /// ou feita por esta conta chega pela [`crate::AlcaChamada`].
+    ChamadaEncerrada {
+        /// ID da chamada.
+        id: String,
+        /// Quem ligou, sem aparelho; pode ser `@lid`.
+        de: Jid,
+        /// Horário do servidor, em segundos desde a época.
+        em: i64,
+        /// [`MotivoFim::Perdida`], [`MotivoFim::AtendidaEmOutro`] ou [`MotivoFim::RecusadaEmOutro`].
+        motivo: MotivoFim,
     },
 }
 

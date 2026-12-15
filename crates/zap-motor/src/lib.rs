@@ -10,6 +10,7 @@
 // (`recursion_depth_exceeding_limit`, rust-lang/rust#159228) e sugere este limite.
 #![recursion_limit = "256"]
 
+mod chamadas;
 mod contas;
 mod envio;
 mod erro;
