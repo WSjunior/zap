@@ -59,7 +59,7 @@ pub use grupos::{
     ParticipanteGrupo, PreviaConvite,
 };
 pub use mensagens::{
-    CartaoContato, Citacao, Enquete, Interacao, ListaBusca, ListaMensagens, ListaRecibos,
-    MensagemUI, Midia, OpcaoInteracao, PaginaMensagens, PreviaLink, Reacao, Recibo,
-    RespostaInteracao, ResultadoBusca, Voto,
+    CartaoContato, ChamadaUI, Citacao, Enquete, Interacao, ItemTranscricao, ListaBusca,
+    ListaMensagens, ListaRecibos, MensagemUI, Midia, OpcaoInteracao, PaginaMensagens, PreviaLink,
+    Reacao, Recibo, RespostaInteracao, ResultadoBusca, Voto,
 };

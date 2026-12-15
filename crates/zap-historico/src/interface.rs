@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory};
 
-use zap_api::{Citacao, Contato, MensagemUI, Reacao, ResultadoBusca, ResumoConversa, Voto};
+use zap_api::{
+    ChamadaUI, Citacao, Contato, MensagemUI, Reacao, ResultadoBusca, ResumoConversa, Voto,
+};
 use zap_regras::{destino, midia};
 
 use crate::abertura::Historico;
@@ -164,7 +166,7 @@ impl Historico {
     }
 
     /// As mensagens de outros depois da última leitura (para os recibos), da mais antiga para a
-    /// mais recente.
+    /// mais recente, sem as linhas de chamada, que só existem aqui.
     ///
     /// # Errors
     ///
@@ -173,7 +175,7 @@ impl Historico {
         let conexao = self.conexao();
         let mut comando = conexao.prepare(
             "SELECT m.id, COALESCE(m.remetente, ''), m.em FROM mensagens m JOIN conversas c ON c.jid = m.conversa
-		WHERE m.conversa = ? AND m.de_mim = 0 AND m.em > c.lida_ate ORDER BY m.em",
+		WHERE m.conversa = ? AND m.de_mim = 0 AND m.em > c.lida_ate AND m.tipo <> 'chamada' ORDER BY m.em",
         )?;
         let chaves = comando
             .query_map([conversa], |l| {
@@ -189,7 +191,7 @@ impl Historico {
     }
 
     /// A mensagem mais recente da conversa (o app state pede a chave dela), sem os avisos de
-    /// sistema, que só existem aqui.
+    /// sistema e as linhas de chamada, que só existem aqui.
     ///
     /// # Errors
     ///
@@ -199,7 +201,7 @@ impl Historico {
     }
 
     /// A mensagem mais antiga da conversa (o pedido de mensagens anteriores ao celular parte
-    /// dela), sem os avisos de sistema.
+    /// dela), sem os avisos de sistema e as linhas de chamada.
     ///
     /// # Errors
     ///
@@ -263,7 +265,9 @@ pub(crate) fn consulta_resumo() -> String {
 		COALESCE(c.ultima_em, 0),
 		COALESCE(u.texto, ''), COALESCE(u.tipo, ''), COALESCE({autor}, ''), COALESCE(u.estado, ''),
 		COALESCE(u.de_mim, 0), COALESCE(u.apagada, 0),
-		(SELECT count(*) FROM mensagens n WHERE n.conversa = c.jid AND n.de_mim = 0 AND n.em > c.lida_ate),
+		(SELECT count(*) FROM mensagens n WHERE n.conversa = c.jid AND n.de_mim = 0 AND n.em > c.lida_ate
+			AND NOT EXISTS (SELECT 1 FROM chamadas ch WHERE ch.conversa = n.conversa AND ch.id = n.id
+				AND ch.situacao <> 'perdida')),
 		c.marcada_nao_lida, c.arquivada, c.favorita, COALESCE(c.fixada_em, 0), COALESCE(c.silenciada_ate, 0),
 		COALESCE(c.comunidade, ''), COALESCE(com.nome, ''), c.eh_avisos, c.so_admins, c.sou_admin, c.saiu,
 		c.temporarias
@@ -334,13 +338,15 @@ pub(crate) fn consulta_mensagem() -> String {
         "
 	SELECT m.seq, m.conversa, m.id, COALESCE(m.remetente, ''), {autor}, m.de_mim, m.em, m.tipo,
 		COALESCE(m.texto, ''), COALESCE(m.estado, ''), m.editada, m.apagada, COALESCE(m.cita_id, ''), m.bruto,
-		q.id, {autor_citada}, COALESCE(q.texto, ''), q.tipo, q.de_mim, q.apagada, m.favorita
+		q.id, {autor_citada}, COALESCE(q.texto, ''), q.tipo, q.de_mim, q.apagada, m.favorita,
+		ch.situacao, ch.duracao, ch.transcricao IS NOT NULL
 	FROM mensagens m
 	LEFT JOIN contatos ct ON ct.jid = m.remetente
 	LEFT JOIN contatos pn ON pn.jid = ct.numero || '@s.whatsapp.net'
 	LEFT JOIN mensagens q ON q.conversa = m.conversa AND q.id = m.cita_id
 	LEFT JOIN contatos qt ON qt.jid = q.remetente
-	LEFT JOIN contatos qn ON qn.jid = qt.numero || '@s.whatsapp.net'",
+	LEFT JOIN contatos qn ON qn.jid = qt.numero || '@s.whatsapp.net'
+	LEFT JOIN chamadas ch ON ch.conversa = m.conversa AND ch.id = m.id",
         autor = expr_autor("m", "ct", "pn"),
         autor_citada = expr_autor("q", "qt", "qn"),
     )
@@ -386,6 +392,14 @@ fn ler_mensagem(l: &Row<'_>) -> rusqlite::Result<MensagemLida> {
         favorita: l.get::<_, i64>(20)? == 1,
         ..MensagemUI::default()
     };
+    let situacao: Option<String> = l.get(21)?;
+    if let Some(situacao) = situacao {
+        mensagem.chamada = Some(ChamadaUI {
+            situacao,
+            duracao: l.get(22)?,
+            transcricao: l.get::<_, i64>(23)? == 1,
+        });
+    }
     let mut mencionados = Vec::new();
     if !apagada && let Some(m) = midia::decodificar(&bruto) {
         mensagem.midia = midia::descrever_mensagem(&m);
@@ -600,7 +614,7 @@ fn mensagem_na_ponta(
         .query_row(
             &format!(
                 "SELECT id, COALESCE(remetente, ''), de_mim, em FROM mensagens
-		WHERE conversa = ? AND tipo <> 'sistema' ORDER BY em {ordem}, seq {ordem} LIMIT 1"
+		WHERE conversa = ? AND tipo NOT IN ('sistema', 'chamada') ORDER BY em {ordem}, seq {ordem} LIMIT 1"
             ),
             [conversa],
             |l| {

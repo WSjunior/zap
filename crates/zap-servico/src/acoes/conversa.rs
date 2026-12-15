@@ -10,7 +10,7 @@ use waproto::whatsapp as wa;
 use waproto::whatsapp::sync_action_value::{SyncActionMessage, SyncActionMessageRange};
 
 use zap_api::{InfoContato, MensagemUI};
-use zap_historico::ChaveMensagem;
+use zap_historico::{ChaveMensagem, TIPO_CHAMADA};
 use zap_motor_contrato::{EstadoConversa, RefMensagem, Silencio, TipoLeitura};
 
 use super::erro::invalido;
@@ -24,6 +24,9 @@ const TEMPORIZADORES_VALIDOS: [i64; 4] = [0, 86_400, 604_800, 7_776_000];
 
 /// Texto do erro de marcar como lida com o modo anônimo ligado.
 pub(super) const MODO_ANONIMO_LIGADO: &str = "modo anônimo ligado: nada é marcado como lido";
+
+/// A recusa das ações do WhatsApp sobre a linha de uma ligação.
+pub(super) const SO_NESTE_APARELHO: &str = "a linha da ligação só existe neste aparelho";
 
 impl Acoes {
     /// Manda os recibos de leitura das mensagens não lidas, agrupados por remetente como o
@@ -42,12 +45,24 @@ impl Acoes {
         }
         let jid = parse_jid(conversa)?;
         let c = conversa.to_owned();
-        let (resumo, pendentes) = self
+        let (resumo, pendentes, chamadas_ate) = self
             .servico
             .banco()
-            .ler(move |h| Ok((h.resumo_de(&c)?, h.nao_lidas_de(&c)?)))
+            .ler(move |h| {
+                Ok((
+                    h.resumo_de(&c)?,
+                    h.nao_lidas_de(&c)?,
+                    h.chamada_nao_lida_ate(&c)?,
+                ))
+            })
             .await?;
         if pendentes.is_empty() && !resumo.marcada_nao_lida {
+            // Só as linhas de chamada, que não existem no WhatsApp: lidas sem recibo.
+            if chamadas_ate > 0 {
+                let c = conversa.to_owned();
+                self.aplicar_local(conversa, move |h| h.avancar_lida(&c, chamadas_ate))
+                    .await?;
+            }
             return Ok(());
         }
         self.garantir_conexao().await?;
@@ -71,6 +86,9 @@ impl Acoes {
                     falha = Some(erro);
                 }
             }
+        }
+        if falha.is_none() {
+            lida_ate = lida_ate.max(chamadas_ate);
         }
         if falha.is_none() && lida_ate > 0 {
             let c = conversa.to_owned();
@@ -369,11 +387,17 @@ impl Acoes {
     /// [`ErroAcao::SemConexao`], [`ErroAcao::Recusado`], [`ErroAcao::Motor`] e
     /// [`ErroAcao::Servico`].
     pub async fn apagar_para_mim(&self, conversa: &str, id: &str) -> Result<(), ErroAcao> {
-        let (chat, mensagem) = self.mensagem_de(conversa, id).await?;
-        let alvo = referencia(&chat, &mensagem)?;
-        self.motor()
-            .apagar_mensagem_para_mim(&alvo, false, Some(mensagem.em))
-            .await?;
+        let so_aqui = self
+            .mensagem_ui(conversa, id)
+            .await
+            .is_some_and(|m| m.tipo == TIPO_CHAMADA);
+        if !so_aqui {
+            let (chat, mensagem) = self.mensagem_de(conversa, id).await?;
+            let alvo = referencia(&chat, &mensagem)?;
+            self.motor()
+                .apagar_mensagem_para_mim(&alvo, false, Some(mensagem.em))
+                .await?;
+        }
         let (c, i) = (conversa.to_owned(), id.to_owned());
         self.aplicar_local(conversa, move |h| h.remover_mensagem(&c, &i))
             .await
@@ -472,7 +496,8 @@ impl Acoes {
         Ok(self.motor().link_de_convite(&jid, false).await?)
     }
 
-    /// A mensagem do histórico, com a conexão garantida.
+    /// A mensagem do histórico, com a conexão garantida. A linha de chamada, que não existe no
+    /// WhatsApp, é recusada.
     pub(super) async fn mensagem_de(
         &self,
         conversa: &str,
@@ -483,6 +508,9 @@ impl Acoes {
             .mensagem_ui(conversa, id)
             .await
             .ok_or_else(|| ErroAcao::NaoEncontrado("mensagem não encontrada".to_owned()))?;
+        if mensagem.tipo == TIPO_CHAMADA {
+            return Err(invalido(SO_NESTE_APARELHO));
+        }
         self.garantir_conexao().await?;
         Ok((chat, mensagem))
     }

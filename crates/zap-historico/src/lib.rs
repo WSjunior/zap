@@ -16,6 +16,7 @@ mod agenda;
 mod agente;
 mod aprovacoes;
 mod automacao;
+mod chamadas;
 mod chave;
 mod citacao;
 mod consulta;
@@ -36,6 +37,7 @@ pub use agenda::AgendamentoGravado;
 pub use agente::{
     META_AGENTE_ERRO, META_AGENTE_NOME, META_AGENTE_VISTO, ReservaResposta, RespostaAgente,
 };
+pub use chamadas::{RegistroChamada, SituacaoChamada, TIPO_CHAMADA};
 pub use chave::{Chave, ErroChave, TAMANHO_CHAVE};
 pub use consulta::Resultado;
 pub use conversao::converter_se_em_claro;

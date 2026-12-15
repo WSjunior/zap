@@ -44,6 +44,33 @@ pub struct MensagemUI {
     /// Foto ou vídeo mandado num álbum: o id da mensagem que junta os itens dele.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub album: String,
+    /// A ligação que a linha representa, nas mensagens de `tipo` "chamada".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chamada: Option<ChamadaUI>,
+}
+
+/// Uma ligação de voz, como a linha da conversa mostra.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ChamadaUI {
+    /// "atendida", "perdida" ou "recusada".
+    pub situacao: String,
+    /// Segundos de conversa desde o atendimento; zero na chamada que não foi atendida.
+    pub duracao: i64,
+    /// Há transcrição guardada (só nas ligações de agente).
+    #[serde(skip_serializing_if = "omitir::falso")]
+    pub transcricao: bool,
+}
+
+/// Uma fala da transcrição de uma ligação de agente, como a ponte de agente manda.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ItemTranscricao {
+    /// "pessoa" ou "agente".
+    pub quem: String,
+    pub texto: String,
+    /// Milissegundos desde o início da chamada.
+    pub em_ms: i64,
 }
 
 /// Mensagem citada.

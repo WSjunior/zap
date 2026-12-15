@@ -7,6 +7,7 @@ mod agenda;
 mod agente;
 mod apoio;
 mod automacao;
+mod chamadas;
 mod chave;
 mod citacao;
 mod compat;

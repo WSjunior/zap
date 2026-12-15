@@ -7,8 +7,9 @@ use waproto::protobuf::MessageField;
 use waproto::whatsapp as wa;
 
 use zap_api::MensagemUI;
-use zap_historico::Mensagem;
+use zap_historico::{Mensagem, TIPO_CHAMADA};
 
+use super::conversa::SO_NESTE_APARELHO;
 use super::erro::invalido;
 use super::{Acoes, ErroAcao, parse_jid};
 
@@ -95,6 +96,9 @@ impl Acoes {
                 )));
             }
         };
+        if original.tipo == TIPO_CHAMADA {
+            return Err(invalido(SO_NESTE_APARELHO));
+        }
         let citada = lida
             .1
             .ok()

@@ -58,6 +58,10 @@ impl Historico {
                     "UPDATE OR IGNORE mensagens SET conversa = ?1 WHERE conversa = ?2",
                     true,
                 ),
+                (
+                    "UPDATE OR IGNORE chamadas SET conversa = ?1 WHERE conversa = ?2",
+                    true,
+                ),
                 ("DELETE FROM mensagens WHERE conversa = ?1", false),
                 (
                     "UPDATE OR IGNORE reacoes SET conversa = ?1 WHERE conversa = ?2",

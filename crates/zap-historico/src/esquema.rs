@@ -9,12 +9,12 @@ use rusqlite::Connection;
 use crate::erro::ErroHistorico;
 
 /// Versão gravada em `PRAGMA user_version` depois das migrações.
-pub(crate) const VERSAO_ESQUEMA: i64 = 14;
+pub(crate) const VERSAO_ESQUEMA: i64 = 15;
 
 /// As migrações na ordem: a posição `i` leva o banco da versão `i` para a `i + 1`.
-pub(crate) const MIGRACOES: [&str; 14] = [
+pub(crate) const MIGRACOES: [&str; 15] = [
     DDL_V1, DDL_V2, DDL_V3, DDL_V4, DDL_V5, DDL_V6, DDL_V7, DDL_V8, DDL_V9, DDL_V10, DDL_V11,
-    DDL_V12, DDL_V13, DDL_V14,
+    DDL_V12, DDL_V13, DDL_V14, DDL_V15,
 ];
 
 const DDL_V1: &str = r#"
@@ -324,6 +324,24 @@ ALTER TABLE agendamentos_v14 RENAME TO agendamentos;
 CREATE INDEX agendamentos_proxima ON agendamentos(ativo, proxima);
 "#;
 
+/// As ligações de voz. A linha da chamada fica em `mensagens` (`tipo` "chamada", com quem ligou e
+/// quando); aqui ficam só a situação, a duração e a transcrição, ligadas pela chave da mensagem.
+/// Apagar a linha da conversa apaga a chamada, e a transcrição vai junto.
+const DDL_V15: &str = r#"
+CREATE TABLE chamadas (
+	conversa    TEXT NOT NULL,
+	id          TEXT NOT NULL,
+	situacao    TEXT NOT NULL CHECK (situacao IN ('atendida', 'perdida', 'recusada')),
+	duracao     INTEGER NOT NULL DEFAULT 0,
+	transcricao TEXT,
+	UNIQUE (conversa, id)
+);
+CREATE UNIQUE INDEX chamadas_id ON chamadas(id);
+CREATE TRIGGER chamadas_ad AFTER DELETE ON mensagens WHEN old.tipo = 'chamada' BEGIN
+	DELETE FROM chamadas WHERE conversa = old.conversa AND id = old.id;
+END;
+"#;
+
 /// Cria ou atualiza o esquema conforme o `PRAGMA user_version`, numa transação só. Banco já na
 /// versão atual (ou mais nova) não roda nada.
 pub(crate) fn migrar(conexao: &Connection) -> Result<(), ErroHistorico> {
@@ -395,7 +413,7 @@ mod tests {
              INSERT INTO mensagens (conversa, id, remetente, de_mim, em, tipo, texto) VALUES ('g1@g.us', 'A1', 'x@s.whatsapp.net', 0, 500, 'texto', 'viagem de férias');",
         );
         let db = abrir(&caminho);
-        assert_eq!(primeira(&db, "PRAGMA user_version"), ["14"]);
+        assert_eq!(primeira(&db, "PRAGMA user_version"), ["15"]);
         assert_eq!(
             primeira(
                 &db,
@@ -476,7 +494,7 @@ mod tests {
                ('5511900000001@s.whatsapp.net', 'texto', 'Aviso', 'unico', 'agentes');",
         );
         let db = abrir(&caminho);
-        assert_eq!(primeira(&db, "PRAGMA user_version"), ["14"]);
+        assert_eq!(primeira(&db, "PRAGMA user_version"), ["15"]);
         let fila = db
             .consultar(
                 "SELECT seq, estado, gateway, solicitante FROM agente_entradas ORDER BY seq",
@@ -520,5 +538,23 @@ mod tests {
         let ag = db.agendamento_por_id(1).expect("agendamento");
         assert_eq!(ag.agendamento.conta, "agentes");
         assert_eq!(ag.agendamento.texto, "Aviso");
+    }
+
+    /// v15: a tabela das chamadas, vazia, sem mexer nas mensagens que já existem.
+    #[test]
+    fn registro_chamada_migracao_v15_cria_a_tabela() {
+        let (_pasta, caminho) = banco_antigo(
+            &MIGRACOES[..14],
+            14,
+            "INSERT INTO mensagens (conversa, id, remetente, de_mim, em, tipo, texto) VALUES
+               ('5511900000001@s.whatsapp.net', 'D1', '5511900000001@s.whatsapp.net', 0, 100, 'texto', 'oi');",
+        );
+        let db = abrir(&caminho);
+        assert_eq!(primeira(&db, "PRAGMA user_version"), ["15"]);
+        assert_eq!(primeira(&db, "SELECT count(*) FROM chamadas"), ["0"]);
+        assert_eq!(
+            primeira(&db, "SELECT id, texto FROM mensagens"),
+            ["D1", "oi"]
+        );
     }
 }
