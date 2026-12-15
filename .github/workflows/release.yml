@@ -1,0 +1,58 @@
+# Release a cada tag v*: os binários no perfil dist, com units, atalho e ícone, num .tar.gz
+# instalável por `make instalar`, publicado na página de releases com o checksum.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: Bibliotecas do sistema
+        run: ./.github/dependencias.sh
+      - name: Rust do rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: rui314/setup-mold@v1
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: dist
+      - name: A tag é a versão do workspace
+        run: |
+          versao=$(cargo metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.name == "zap") | .version')
+          test "v$versao" = "$GITHUB_REF_NAME" || {
+            echo "a tag $GITHUB_REF_NAME não é a versão do Cargo.toml (v$versao)"; exit 1; }
+      - name: Build
+        run: cargo build --profile dist --locked -p zap -p zap-cliente
+      - name: Pacote
+        run: |
+          nome="zap-${GITHUB_REF_NAME}-x86_64-linux"
+          mkdir -p "$nome/bin"
+          cp target/dist/zap target/dist/zap-cliente "$nome/bin/"
+          cp -r systemd desktop "$nome/"
+          cp crates/zap-tray/icones/base.png "$nome/icone.png"
+          cp config.exemplo.toml LICENSE README.md "$nome/"
+          sed -e 's|^TARGET ?= .*|TARGET ?= bin|' -e 's|^ICONE ?= .*|ICONE ?= icone.png|' \
+            Makefile > "$nome/Makefile"
+          tar -czf "$nome.tar.gz" "$nome"
+          sha256sum "$nome.tar.gz" > "$nome.tar.gz.sha256"
+          echo "PACOTE=$nome" >> "$GITHUB_ENV"
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notas=.github/notas/${GITHUB_REF_NAME}.md
+          args=(--title "$GITHUB_REF_NAME" --verify-tag)
+          if [ -f "$notas" ]; then args+=(--notes-file "$notas"); else args+=(--generate-notes); fi
+          gh release create "$GITHUB_REF_NAME" "$PACOTE.tar.gz" "$PACOTE.tar.gz.sha256" "${args[@]}"

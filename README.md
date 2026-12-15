@@ -18,7 +18,9 @@ WhatsApp no Linux, fora do navegador: um serviço que mantém a conta vinculada 
 
 ## Instalar
 
-Precisa do Rust (a versão do `rust-toolchain.toml`), de um compilador C, do `make` e, para os vídeos, dos arquivos de desenvolvimento do `gstreamer` e do `gst-plugins-base`. Para tocar, também o `gst-plugins-good` e o `gst-libav`; para enviar voz e vídeo, o `ffmpeg`.
+Pelo pacote da [página de releases](https://github.com/WSjunior/zap/releases) (x86_64, glibc 2.39 ou mais nova), sem compilar: extraia o `.tar.gz` e, dentro da pasta, rode `make instalar`. As bibliotecas de execução são as mesmas listadas abaixo para os vídeos e o envio de voz.
+
+Pelo código-fonte: precisa do Rust (a versão do `rust-toolchain.toml`), de um compilador C, do `make` e, para os vídeos, dos arquivos de desenvolvimento do `gstreamer` e do `gst-plugins-base`. Para tocar, também o `gst-plugins-good` e o `gst-libav`; para enviar voz e vídeo, o `ffmpeg`.
 
 ```bash
 make install
@@ -39,7 +41,7 @@ O `make install` compila e copia tudo para `~/.local`: nada do que roda fica na 
 
 As pastas seguem o XDG (`$XDG_CONFIG_HOME`, `$XDG_DATA_HOME`). Guarde a `chave` junto do backup dos dados: sem ela o histórico não abre.
 
-Para atualizar, repita o `make install` e reinicie os serviços que usa (`systemctl --user restart zap zap-tray`). Para remover o programa e manter os dados: `make uninstall`.
+Para atualizar, repita o `make install`: no fim ele reinicia os serviços que estiverem rodando, e a janela aberta passa a usar a versão nova quando for reaberta. Para remover o programa e manter os dados: `make uninstall`.
 
 ## Conectar a conta
 

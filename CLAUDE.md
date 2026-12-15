@@ -4,7 +4,7 @@
 - Push sempre: todo commit vai para o `origin` logo em seguida, sem pedir permissão e sem acumular commits locais. Vale também para commits pedidos em outra tarefa (ex.: atualização do Hermes que mexe no plugin).
 
 ## Instalação
-- O que roda fica fora do checkout: `make install` põe o programa em `~/.local`. Mudança no código só vale depois dele e do restart dos serviços.
+- O que roda fica fora do checkout: `make install` põe o programa em `~/.local`. Mudança no código só vale depois dele, que reinicia os serviços que estão rodando.
 - O zap é genérico: o que é do Hermes (plugin, rotinas de RPG, prompts, configuração) fica no repositório dele, `../hermes-zappessoal`, que instala com o próprio `make install`. Aqui ficam só a API e as mensagens agendadas.
 - Dado pessoal (nome, telefone, JID, grupo, caminho de máquina) vai no `~/.config/zap/config.toml`, nunca no código, nos testes nem na documentação: o repositório vai ser público.
 
