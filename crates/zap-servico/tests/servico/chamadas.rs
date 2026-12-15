@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use tokio::sync::{Notify, Semaphore};
 
-use zap_api::{EstadoChamada, Evento};
-use zap_historico::SituacaoChamada;
+use zap_api::{EstadoChamada, Evento, ItemTranscricao};
+use zap_historico::{RegistroChamada, SituacaoChamada};
 use zap_motor_contrato::ErroMotor;
 use zap_motor_contrato::{
     CanaisAudio, ChamadaRecebida, EventoMotor, MotivoFim, PEDACOS_NO_ALTO_FALANTE, async_trait,
@@ -398,6 +398,45 @@ async fn estado_chamada_recusada_pela_rota() {
     );
     let de_novo = rotas.post("/chamadas/recusar", r#"{"id":"C1"}"#).await;
     assert_eq!(de_novo.status, 409, "{de_novo:?}");
+}
+
+#[tokio::test]
+async fn estado_chamada_transcricao_pela_rota() {
+    let t = Teste::novo();
+    let chamadas = t.chamadas.clone();
+    let rotas = AmbienteRotas::sobre(t.base, Conta::principal(), |api, _, _| api)
+        .com_chamadas(chamadas, true);
+    let historico = &rotas.base.historico;
+    historico
+        .gravar_chamada(&RegistroChamada {
+            conversa: MARCOS.to_owned(),
+            id: "C1".to_owned(),
+            de_mim: false,
+            em: EM,
+            situacao: SituacaoChamada::Atendida,
+            duracao: 40,
+        })
+        .expect("registro");
+    historico
+        .gravar_transcricao(
+            "C1",
+            &[ItemTranscricao {
+                quem: "agente".to_owned(),
+                texto: "Mandei no grupo.".to_owned(),
+                em_ms: 1500,
+            }],
+        )
+        .expect("transcrição");
+
+    let gravada = rotas.get("/chamadas/transcricao?id=C1").await;
+    let desconhecida = rotas.get("/chamadas/transcricao?id=C9").await;
+
+    assert_eq!(gravada.status, 200, "{gravada:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&gravada.corpo).expect("JSON"),
+        serde_json::json!({"itens": [{"quem": "agente", "texto": "Mandei no grupo.", "em_ms": 1500}]})
+    );
+    assert_eq!(desconhecida.status, 404, "{desconhecida:?}");
 }
 
 #[tokio::test(start_paused = true)]

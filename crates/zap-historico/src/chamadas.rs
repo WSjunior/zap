@@ -117,7 +117,7 @@ impl Historico {
     }
 
     /// Troca a transcrição da chamada `id` por `itens` (a ponte manda a transcrição inteira); a
-    /// lista vazia tira a transcrição.
+    /// lista vazia tira a transcrição. Devolve a conversa da chamada.
     ///
     /// # Errors
     ///
@@ -127,21 +127,21 @@ impl Historico {
         &self,
         id: &str,
         itens: &[ItemTranscricao],
-    ) -> Result<(), ErroHistorico> {
+    ) -> Result<String, ErroHistorico> {
         // Sem fala nenhuma, a chamada fica sem transcrição.
         let texto = if itens.is_empty() {
             None
         } else {
             Some(serde_json::to_string(itens)?)
         };
-        let alteradas = self.conexao().execute(
-            "UPDATE chamadas SET transcricao = ? WHERE id = ?",
-            params![texto, id],
-        )?;
-        if alteradas == 0 {
-            return Err(ErroHistorico::NaoEncontrado);
-        }
-        Ok(())
+        self.conexao()
+            .query_row(
+                "UPDATE chamadas SET transcricao = ? WHERE id = ? RETURNING conversa",
+                params![texto, id],
+                |l| l.get(0),
+            )
+            .optional()?
+            .ok_or(ErroHistorico::NaoEncontrado)
     }
 
     /// A transcrição da chamada `id`, na ordem das falas; vazia quando não há.

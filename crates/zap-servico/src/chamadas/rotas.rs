@@ -1,14 +1,16 @@
-//! As rotas `/chamadas/*` do socket: atender, recusar, desligar, mudo e, na conta de pessoa,
-//! ligar.
+//! As rotas `/chamadas/*` do socket: atender, recusar, desligar, mudo, a transcrição e, na conta
+//! de pessoa, ligar.
 
 use std::sync::Arc;
 
 use axum::http::StatusCode;
 use serde::de::DeserializeOwned;
 
-use zap_api::{CorpoChamada, CorpoLigar, CorpoMudo};
+use zap_api::{CorpoChamada, CorpoLigar, CorpoMudo, TranscricaoChamada};
+use zap_historico::ErroHistorico;
 
 use super::{Chamadas, ErroChamada};
+use crate::ErroServico;
 use crate::servidor::erros::{falhar_socket, json_socket, ok};
 use crate::servidor::pedido::{LIMITE_JSON, Pedido, ler_json};
 use crate::servidor::{Rota, Saida, rota};
@@ -19,6 +21,7 @@ pub(crate) const ROTAS_CHAMADAS: &[Rota<Chamadas>] = &[
     rota!(Post "/chamadas/recusar", recusar),
     rota!(Post "/chamadas/desligar", desligar),
     rota!(Post "/chamadas/mudo", mudo),
+    rota!(Get "/chamadas/transcricao", transcricao),
 ];
 
 /// A rota de ligar, só nas contas de pessoa: a de agente liga pelo `/agente/ligar`.
@@ -49,6 +52,22 @@ async fn mudo(chamadas: Arc<Chamadas>, pedido: Pedido) -> Saida {
     let CorpoMudo { mudo } = corpo(pedido).await?;
     chamadas.mudo(mudo).await.map_err(falha)?;
     Ok(ok())
+}
+
+/// `GET /chamadas/transcricao?id=`: as falas da chamada `id`; 404 quando ela não está no
+/// histórico.
+async fn transcricao(chamadas: Arc<Chamadas>, pedido: Pedido) -> Saida {
+    let id = pedido.consulta("id");
+    if id.is_empty() {
+        return Err(falhar_socket(StatusCode::BAD_REQUEST, "pedido inválido"));
+    }
+    let itens = chamadas.transcricao(id).await.map_err(|erro| match erro {
+        ErroServico::Historico(ErroHistorico::NaoEncontrado) => {
+            falhar_socket(StatusCode::NOT_FOUND, "chamada desconhecida")
+        }
+        outro => falhar_socket(StatusCode::SERVICE_UNAVAILABLE, outro.to_string()),
+    })?;
+    Ok(json_socket(StatusCode::OK, &TranscricaoChamada { itens }))
 }
 
 /// `POST /chamadas/ligar` com `{para}`: volta com o `{id}` assim que a oferta sai.

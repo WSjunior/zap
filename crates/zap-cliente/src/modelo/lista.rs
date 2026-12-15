@@ -48,6 +48,8 @@ pub(crate) enum TipoPrevia {
     Figurinha,
     Contato,
     Enquete,
+    /// Linha de ligação: sem recibo, então sem tique.
+    Chamada,
     Apagada,
 }
 
@@ -61,6 +63,7 @@ pub(crate) fn rotulo_tipo(tipo: &str) -> Option<(TipoPrevia, &'static str)> {
         "figurinha" => (TipoPrevia::Figurinha, "Figurinha"),
         "contato" => (TipoPrevia::Contato, "Contato"),
         "enquete" => (TipoPrevia::Enquete, "Enquete"),
+        "chamada" => (TipoPrevia::Chamada, "Chamada de voz"),
         _ => return None,
     })
 }
@@ -232,6 +235,17 @@ mod testes {
         let p = previa(&c);
         assert_eq!(p.tipo, Some(TipoPrevia::Foto));
         assert_eq!(p.texto, "Foto");
+    }
+
+    #[test]
+    fn tela_chamada_previa_da_lista_com_o_icone_da_ligacao() {
+        let mut c = conversa();
+        c.jid = "5511900000011@s.whatsapp.net".into();
+        c.ultima_tipo = "chamada".into();
+        c.ultima_texto = "Chamada de voz perdida".into();
+        let p = previa(&c);
+        assert_eq!(p.tipo, Some(TipoPrevia::Chamada));
+        assert_eq!(p.texto, "Chamada de voz perdida");
     }
 
     #[test]

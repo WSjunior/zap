@@ -4,8 +4,9 @@
 use serde_json::json;
 
 use zap_api::{
-    Agendamento, Automacao, ConfiguracaoAgente, Contato, EstadoAutomacao, GruposComunidade,
-    InfoGrupo, Interacao, ListaAgendamentos, ListaContatos, RespostaInteracao, ResumoEnvios,
+    Agendamento, Automacao, ConfiguracaoAgente, Contato, CorpoChamada, CorpoLigar, EstadoAutomacao,
+    GruposComunidade, InfoGrupo, Interacao, ItemTranscricao, ListaAgendamentos, ListaContatos,
+    RespostaInteracao, ResumoEnvios, TranscricaoChamada,
 };
 
 use crate::acoes::{rota_conversa, rota_da_mensagem};
@@ -28,6 +29,24 @@ pub(crate) fn agente(t: &impl Transporte) -> Resultado<PainelAgente> {
         estatisticas,
         contatos: contatos(t, "", "")?,
     })
+}
+
+/// `POST /chamadas/ligar`: liga para a conversa direta `para` e devolve o ID da chamada.
+pub(crate) fn ligar(t: &impl Transporte, para: &str) -> Resultado<String> {
+    let CorpoChamada { id } = t.enviar(
+        "/chamadas/ligar",
+        &CorpoLigar {
+            para: para.to_owned(),
+        },
+    )?;
+    Ok(id)
+}
+
+/// `GET /chamadas/transcricao?id=`: as falas da ligação `id`, na ordem.
+pub(crate) fn transcricao(t: &impl Transporte, id: &str) -> Resultado<Vec<ItemTranscricao>> {
+    let TranscricaoChamada { itens } =
+        t.obter(&format!("/chamadas/transcricao?id={}", codificar(id)))?;
+    Ok(itens)
 }
 
 /// `POST /conta`: grava quem pode pedir ao agente e devolve o que ficou gravado.
@@ -214,6 +233,51 @@ mod testes {
         let t = TransporteFalso::default();
         t.recusa("GET /conta", 404, "404 page not found");
         assert_eq!(agente(&t).unwrap_err().codigo(), Some(404));
+    }
+
+    #[test]
+    fn tela_chamada_ligar_manda_a_conversa_e_devolve_o_id() {
+        let t = TransporteFalso::default();
+        t.responde("POST /chamadas/ligar", r#"{"id":"SAIDA1"}"#);
+
+        assert_eq!(ligar(&t, "5511900000001@s.whatsapp.net").unwrap(), "SAIDA1");
+        assert_eq!(
+            t.chamadas()[0].corpo,
+            Some(json!({"para": "5511900000001@s.whatsapp.net"}))
+        );
+
+        let t = TransporteFalso::default();
+        t.recusa(
+            "POST /chamadas/ligar",
+            409,
+            "já há uma chamada em andamento",
+        );
+        assert_eq!(
+            ligar(&t, "5511900000001@s.whatsapp.net")
+                .unwrap_err()
+                .codigo(),
+            Some(409)
+        );
+    }
+
+    #[test]
+    fn tela_chamada_transcricao_pelo_id_codificado() {
+        let t = TransporteFalso::default();
+        t.responde(
+            "GET /chamadas/transcricao?id=A%2BB",
+            r#"{"itens":[{"quem":"agente","texto":"Mandei.","em_ms":1500}]}"#,
+        );
+
+        let itens = transcricao(&t, "A+B").unwrap();
+
+        assert_eq!(
+            itens,
+            [ItemTranscricao {
+                quem: "agente".into(),
+                texto: "Mandei.".into(),
+                em_ms: 1500,
+            }]
+        );
     }
 
     #[test]

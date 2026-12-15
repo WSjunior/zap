@@ -60,6 +60,9 @@ impl Zap {
         if let Some(v) = self.render_visualizador_status(window, cx) {
             camadas.push(v);
         }
+        if self.transcricao.is_some() {
+            camadas.push(self.render_transcricao(cx));
+        }
         // Encaminhar e reagir abrem por cima do visualizador.
         if self.dialogo.is_some() {
             camadas.push(self.render_dialogo(window, cx));
@@ -424,9 +427,10 @@ impl Zap {
             Dialogo::Apagar { msgs, .. } => {
                 let msgs = msgs.clone();
                 let agora = jiff::Timestamp::now().as_second();
-                let para_todos = msgs
-                    .iter()
-                    .all(|m| m.de_mim && agora - m.em < 60 * 60 * 48 && !m.apagada);
+                let para_todos = msgs.iter().all(|m| {
+                    // A linha de ligação não existe no WhatsApp: só sai deste aparelho.
+                    m.de_mim && agora - m.em < 60 * 60 * 48 && !m.apagada && m.tipo != "chamada"
+                });
                 let n = msgs.len();
                 let (m1, m2) = (msgs.clone(), msgs);
                 let conteudo = div()

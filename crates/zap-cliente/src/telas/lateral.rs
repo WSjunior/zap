@@ -244,11 +244,13 @@ impl Zap {
             .px(px(8.))
             .into_any_element()
         };
+        let faixa_chamada = self.render_faixa_chamada(cx);
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(cabecalho)
+            .when_some(faixa_chamada, |d, f| d.child(f))
             .when(!arquivadas, |d| {
                 d.child(caixa_busca(&self.busca, &t, termo.is_empty())).child(filtros)
             })
@@ -406,8 +408,10 @@ impl Zap {
         let silenciada = c.silenciada(agora.as_second());
         let jid = c.jid.clone();
         let cc = c.clone();
-        let tique = (c.ultima_de_mim && !c.ultima_apagada && p.tipo != Some(TipoPrevia::Apagada))
-            .then(|| tique(&c.ultima_estado, &t, px(18.)));
+        let tique = (c.ultima_de_mim
+            && !c.ultima_apagada
+            && !matches!(p.tipo, Some(TipoPrevia::Apagada | TipoPrevia::Chamada)))
+        .then(|| tique(&c.ultima_estado, &t, px(18.)));
         let icone_tipo = p.tipo.map(|tp| {
             icone(
                 match tp {
@@ -418,6 +422,7 @@ impl Zap {
                     TipoPrevia::Figurinha => Icone::Figurinha,
                     TipoPrevia::Contato => Icone::Contato,
                     TipoPrevia::Enquete => Icone::Enquete,
+                    TipoPrevia::Chamada => Icone::Ligacao,
                     TipoPrevia::Apagada => Icone::Bloquear,
                 },
                 px(16.),

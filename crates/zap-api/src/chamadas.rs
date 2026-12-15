@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::mensagens::ItemTranscricao;
 use crate::omitir;
 
 /// A chamada da conta: a que está em andamento ou a que acabou de acabar (`estado` "encerrada").
@@ -45,4 +46,11 @@ pub struct CorpoMudo {
 #[serde(default)]
 pub struct CorpoLigar {
     pub para: String,
+}
+
+/// `{itens}`: resposta de `GET /chamadas/transcricao?id=`, as falas na ordem.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TranscricaoChamada {
+    pub itens: Vec<ItemTranscricao>,
 }

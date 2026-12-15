@@ -6,6 +6,7 @@ pub(crate) mod album;
 pub(crate) mod automacao;
 pub(crate) mod baixa;
 pub(crate) mod carga;
+pub(crate) mod chamada;
 pub(crate) mod comunidade;
 pub(crate) mod conexao;
 pub(crate) mod contas;

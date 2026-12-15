@@ -6,6 +6,7 @@ mod album;
 mod audio;
 pub(crate) mod automacao;
 pub(crate) mod balao;
+pub(crate) mod chamada;
 pub(crate) mod compositor;
 pub(crate) mod comunidade;
 pub(crate) mod conexao;
@@ -160,7 +161,13 @@ impl Render for Zap {
                 }))
                 .child(self.render_navegacao(cx))
                 .child(self.render_lateral(window, cx));
-        raiz = if self.aberta.is_some() {
+        let tela_chamada = self
+            .chamada_na_tela()
+            .filter(|c| self.aberta.as_ref().is_some_and(|a| a.jid == c.com))
+            .cloned();
+        raiz = if let Some(c) = tela_chamada {
+            raiz.child(self.render_tela_chamada(&c, cx))
+        } else if self.aberta.is_some() {
             raiz.child(self.render_conversa(window, cx))
         } else {
             raiz.child(self.render_vazio())
@@ -220,6 +227,8 @@ impl Zap {
             self.dialogo = None;
         } else if self.status_visto.is_some() {
             self.status_visto = None;
+        } else if self.transcricao.is_some() {
+            self.transcricao = None;
         } else if let Some(v) = self.visualizador.as_mut() {
             if v.tela_cheia {
                 v.tela_cheia = false;

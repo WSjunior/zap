@@ -141,6 +141,7 @@ contas de pessoa (a de agente liga pelo `/agente/ligar`). O tratador fica em
 | `POST /chamadas/recusar` | `rotas::recusar` |
 | `POST /chamadas/desligar` | `rotas::desligar` |
 | `POST /chamadas/mudo` | `rotas::mudo` |
+| `GET /chamadas/transcricao` | `rotas::transcricao` |
 | `POST /chamadas/ligar` | `rotas::ligar` |
 
 ## Comportamentos do socket e da ponte

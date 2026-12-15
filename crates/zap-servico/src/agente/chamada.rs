@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, mpsc};
 use tokio::time::{Instant, MissedTickBehavior};
 
-use zap_api::{EstadoChamada, ItemTranscricao};
+use zap_api::{EstadoChamada, Evento, ItemTranscricao};
 use zap_audio::Enquadrador;
 use zap_historico::{ErroHistorico, SituacaoChamada};
 use zap_motor_contrato::{
@@ -587,9 +587,9 @@ pub(super) async fn ligar(agente: Arc<Agente>, pedido: Pedido) -> Saida {
 /// `POST /agente/chamadas/transcricao {id, itens}`: substitui a transcrição da chamada `id`.
 pub(super) async fn transcricao(agente: Arc<Agente>, pedido: Pedido) -> Saida {
     let corpo: CorpoTranscricao = ler(pedido).await?;
-    agente
-        .servico
-        .banco()
+    let id = corpo.id.clone();
+    let banco = agente.servico.banco();
+    let conversa = banco
         .usar(move |h| h.gravar_transcricao(&corpo.id, &corpo.itens))
         .await
         .map_err(|erro| match erro {
@@ -598,6 +598,13 @@ pub(super) async fn transcricao(agente: Arc<Agente>, pedido: Pedido) -> Saida {
             }
             outro => falhar(StatusCode::SERVICE_UNAVAILABLE, outro.to_string()),
         })?;
+    // A janela aberta na conversa troca a linha pela que tem a transcrição.
+    match banco.ler(move |h| h.mensagem_por_id(&conversa, &id)).await {
+        Ok(mensagem) => agente
+            .servico
+            .publicar(Evento::Mensagem(Box::new(mensagem))),
+        Err(erro) => log::warn!("erro ao ler a linha da chamada com a transcrição: {erro}"),
+    }
     Ok(ok())
 }
 

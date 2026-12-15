@@ -469,7 +469,7 @@ async fn ponte_chamada_ligar_sem_agente_ocupado_e_nao_atendida() {
 
 #[tokio::test]
 async fn ponte_chamada_transcricao_substitui_e_recusa_id_desconhecido() {
-    let a = AmbienteAgente::novo();
+    let mut a = AmbienteAgente::novo();
     a.base
         .historico
         .gravar_chamada(&RegistroChamada {
@@ -512,4 +512,12 @@ async fn ponte_chamada_transcricao_substitui_e_recusa_id_desconhecido() {
         ]
     );
     assert_eq!(desconhecida.status, 404, "{desconhecida:?}");
+    // A janela aberta na conversa recebe a linha com a transcrição.
+    match a.base.proximo("mensagem").await.as_ref() {
+        Evento::Mensagem(m) => assert_eq!(
+            (m.id.as_str(), m.chamada.as_ref().map(|c| c.transcricao)),
+            ("C1", Some(true))
+        ),
+        outro => panic!("evento inesperado: {outro:?}"),
+    }
 }

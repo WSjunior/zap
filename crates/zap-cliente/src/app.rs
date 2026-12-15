@@ -494,6 +494,14 @@ pub(crate) struct Zap {
     pub desfocadas: HashMap<String, Option<Arc<RenderImage>>>,
     /// Nome ou descrição do grupo em edição no painel de dados.
     pub edicao_grupo: Option<crate::telas::painel::EdicaoGrupo>,
+    /// A chamada da conta, pelo evento `chamada`.
+    pub chamada: Option<crate::modelo::chamada::ChamadaAtual>,
+    /// Conta os eventos `chamada`: a leitura do `/status` feita antes de um deles não vale.
+    pub versao_chamada: u64,
+    /// Redesenha a cada segundo enquanto o relógio da chamada corre.
+    pub relogio_chamada: Option<Task<()>>,
+    /// A transcrição de uma ligação, aberta por cima da conversa.
+    pub transcricao: Option<crate::telas::chamada::TelaTranscricao>,
     /// Tela de conexão da conta, mostrada enquanto `estado.pareamento` existe.
     pub conexao: crate::telas::conexao::TelaConexao,
     /// Foco da raiz: sem ele os atalhos do contexto `Zap` (Esc, Ctrl+N...) não chegam.
@@ -617,6 +625,10 @@ impl Zap {
             baixando: HashMap::new(),
             desfocadas: HashMap::new(),
             edicao_grupo: None,
+            chamada: None,
+            versao_chamada: 0,
+            relogio_chamada: None,
+            transcricao: None,
             conexao: crate::telas::conexao::TelaConexao::nova(window, cx),
             foco: cx.focus_handle(),
             assinaturas,
@@ -718,6 +730,9 @@ impl Zap {
                 if let Ok(e) = r {
                     zap.estado = e;
                     zap.acompanhar_conexao(cx);
+                    if zap.estado.pareamento.is_none() {
+                        zap.carregar_chamada(cx);
+                    }
                 }
             },
         );
@@ -738,6 +753,7 @@ impl Zap {
                     return;
                 }
                 zap.carregar_conversas(cx);
+                zap.carregar_chamada(cx);
                 if let Some(jid) = zap.aberta.as_ref().map(|a| a.jid.clone()) {
                     zap.recarregar_mensagens(jid, cx);
                 }
@@ -868,7 +884,8 @@ impl Zap {
             }
             // Na conta recém-conectada, cada lote do histórico traz conversas novas.
             Evento::Automacao if self.estado.recebendo => self.carregar_conversas(cx),
-            Evento::Automacao | Evento::Politica | Evento::Foco(_) | Evento::Chamada(_) => {}
+            Evento::Chamada(c) => self.receber_chamada(&c, cx),
+            Evento::Automacao | Evento::Politica | Evento::Foco(_) => {}
         }
         cx.notify();
     }

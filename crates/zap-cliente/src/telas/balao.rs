@@ -470,8 +470,10 @@ impl Zap {
                     z.menu_do_balao(&mm2, &itens_do_menu2, e.position, cx)
                 }),
             );
-        let acoes = (!m.apagada && m.tipo != "sistema" && self.selecao.is_none())
-            .then(|| self.acoes_ao_lado(&m, itens.first(), ids.clone(), cx));
+        let acoes = (!m.apagada
+            && !matches!(m.tipo.as_str(), "sistema" | "chamada")
+            && self.selecao.is_none())
+        .then(|| self.acoes_ao_lado(&m, itens.first(), ids.clone(), cx));
         let (antes, depois) = if m.de_mim {
             (acoes, None)
         } else {
@@ -691,6 +693,7 @@ impl Zap {
                     .child(self.render_enquete(m, meta, cx))
                     .into_any_element();
             }
+            "chamada" => return self.render_linha_chamada(m, cx),
             "texto" | "interativo" | "sistema" => {}
             _ if m.texto.is_empty() => {
                 col = col.child(

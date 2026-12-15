@@ -31,13 +31,14 @@ use tokio::sync::{Notify, oneshot};
 use tokio::time::Instant;
 use wacore_binary::Jid;
 
-use zap_api::{EstadoChamada, Evento};
+use zap_api::{EstadoChamada, Evento, ItemTranscricao};
 use zap_historico::{RegistroChamada, SituacaoChamada};
 use zap_motor_contrato::{
     AlcaChamada, CanaisAudio, ChamadaRecebida, ErroMotor, EventoChamada, EventoMotor, MotivoFim,
     async_trait,
 };
 
+use crate::ErroServico;
 use crate::servico::Servico;
 use crate::servidor::Servidor;
 
@@ -428,6 +429,21 @@ impl Chamadas {
             }
             concluida.await;
         }
+    }
+
+    /// A transcrição da chamada `id`, na ordem das falas.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroServico::Historico`] com [`ErroHistorico::NaoEncontrado`] quando a chamada não está
+    /// no histórico, e os do banco.
+    pub async fn transcricao(&self, id: &str) -> Result<Vec<ItemTranscricao>, ErroServico> {
+        let id = id.to_owned();
+        self.nucleo
+            .servico
+            .banco()
+            .ler(move |h| h.transcricao(&id))
+            .await
     }
 
     /// Liga ou desliga o mudo da chamada em andamento.

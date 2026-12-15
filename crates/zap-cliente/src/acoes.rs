@@ -604,7 +604,9 @@ impl Zap {
     ) {
         let agora = Timestamp::now().as_second();
         let mut itens = Vec::new();
-        if m.de_mim {
+        // A linha de ligação não existe no WhatsApp: só selecionar e apagar daqui.
+        let chamada = m.tipo == "chamada";
+        if m.de_mim && !chamada {
             let mm = m.clone();
             itens.push(
                 ItemMenu::new("Dados da mensagem", move |z, _, cx| {
@@ -616,14 +618,14 @@ impl Zap {
                 .icone(Icone::Info),
             );
         }
-        if !m.apagada {
+        if !m.apagada && !chamada {
             let mm = m.clone();
             itens.push(
                 ItemMenu::new("Responder", move |z, w, cx| z.responder(mm.clone(), w, cx))
                     .icone(Icone::Responder),
             );
         }
-        if !m.texto.is_empty() && !m.apagada {
+        if !m.texto.is_empty() && !m.apagada && !chamada {
             let mm = m.clone();
             itens.push(
                 ItemMenu::new("Copiar", move |z, _, cx| z.copiar(&mm, cx)).icone(Icone::Copiar),
@@ -639,7 +641,7 @@ impl Zap {
                 .icone(Icone::Baixar),
             );
         }
-        if !m.apagada {
+        if !m.apagada && !chamada {
             let (c, id) = (m.conversa.clone(), m.id.clone());
             itens.push(
                 ItemMenu::new("Encaminhar", move |z, w, cx| {
@@ -692,7 +694,8 @@ impl Zap {
         self.menu = Some(Menu {
             posicao,
             itens,
-            reacoes: (!m.apagada && m.tipo != "sistema").then(|| m.clone()),
+            reacoes: (!m.apagada && !matches!(m.tipo.as_str(), "sistema" | "chamada"))
+                .then(|| m.clone()),
         });
         cx.notify();
     }
