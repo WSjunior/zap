@@ -1215,6 +1215,7 @@ mod tests {
                     jid: Jid::pn("5511988887777"),
                     nome: None,
                     nome_exibicao: None,
+                    nao_lidas: None,
                     mensagens: vec![MensagemHistorico {
                         mensagem: MensagemRecebida {
                             mensagem: Arc::new(texto("de mim")),

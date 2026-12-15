@@ -267,6 +267,7 @@ async fn interacao_fronteiras_autenticadas() {
                         jid: jid(BOT_INTERACAO),
                         nome: None,
                         nome_exibicao: None,
+                        nao_lidas: None,
                         mensagens: vec![zap_motor_contrato::MensagemHistorico {
                             mensagem: e,
                             estrelada: false,

@@ -77,6 +77,7 @@ fn converter_conversa(conversa: &wa::Conversation, eu: &Identidade) -> Option<Co
         jid: chat,
         nome: conversa.name.clone(),
         nome_exibicao: conversa.display_name.clone(),
+        nao_lidas: conversa.unread_count,
         mensagens,
     })
 }
@@ -442,6 +443,7 @@ mod tests {
         let mut grupo = conversa(GRUPO, Vec::new());
         grupo.name = Some("RPG".to_owned());
         grupo.display_name = Some("RPG de sábado".to_owned());
+        grupo.unread_count = Some(3);
         let mut direta = conversa("123456@lid", vec![estrelada]);
         direta.pn_jid = Some(CONTATO.to_owned());
         let mut so_telefone = conversa("5511977776666@s.whatsapp.net", Vec::new());
@@ -491,12 +493,14 @@ mod tests {
                         jid: jid(GRUPO),
                         nome: Some("RPG".to_owned()),
                         nome_exibicao: Some("RPG de sábado".to_owned()),
+                        nao_lidas: Some(3),
                         mensagens: Vec::new(),
                     },
                     ConversaHistorico {
                         jid: jid("123456@lid"),
                         nome: None,
                         nome_exibicao: None,
+                        nao_lidas: None,
                         mensagens: vec![MensagemHistorico {
                             mensagem: recebida(
                                 "123456@lid",
@@ -513,6 +517,7 @@ mod tests {
                         jid: jid("5511977776666@s.whatsapp.net"),
                         nome: None,
                         nome_exibicao: None,
+                        nao_lidas: None,
                         mensagens: Vec::new(),
                     },
                 ],

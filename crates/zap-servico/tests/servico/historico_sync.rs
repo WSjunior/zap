@@ -40,6 +40,7 @@ fn lote(conversas: Vec<(&str, Vec<MensagemHistorico>)>) -> EventoMotor {
                 jid: jid(grupo),
                 nome: None,
                 nome_exibicao: None,
+                nao_lidas: None,
                 mensagens,
             })
             .collect(),
@@ -57,6 +58,7 @@ fn lote_do_grupo(tipo: HistorySyncType, id: &str, estrela: bool) -> EventoMotor 
             jid: jid(GRUPO),
             nome: None,
             nome_exibicao: None,
+            nao_lidas: None,
             mensagens: vec![MensagemHistorico {
                 mensagem: msg_grupo(id, MARCOS, false, 100, texto("antiga")),
                 estrelada: estrela,
@@ -278,5 +280,73 @@ async fn aguardar_historico_conta_o_silencio_desde_o_ultimo_lote() {
         inicio.elapsed(),
         Duration::from_secs(4),
         "o silêncio começou no lote, 6 s antes da chamada"
+    );
+}
+
+/// Lote com a conversa do grupo: recebidas em 100, 200, 300 e 400 (a última com reação em 500)
+/// e o `unreadCount` dado.
+fn lote_com_nao_lidas(nao_lidas: Option<u32>) -> EventoMotor {
+    let mensagens = [("L1", 100), ("L2", 200), ("L3", 300), ("L4", 400)]
+        .into_iter()
+        .map(|(id, em)| MensagemHistorico {
+            mensagem: msg_grupo(id, MARCOS, false, em, texto("oi")),
+            estrelada: false,
+            votos: Vec::new(),
+        })
+        .collect();
+    EventoMotor::Historico(Box::new(LoteHistorico {
+        tipo: HistorySyncType::INITIAL_BOOTSTRAP,
+        id_pedido: None,
+        conversas: vec![ConversaHistorico {
+            jid: jid(GRUPO),
+            nome: None,
+            nome_exibicao: None,
+            nao_lidas,
+            mensagens,
+        }],
+        nomes: Vec::new(),
+        pares_lid: Vec::new(),
+    }))
+}
+
+#[tokio::test]
+async fn sincronizacao_nao_lidas_vem_do_celular() {
+    for (nao_lidas, esperado) in [
+        (Some(0), 0),
+        (Some(1), 1),
+        (Some(3), 3),
+        (Some(9), 4),
+        (None, 4),
+    ] {
+        let ambiente = Ambiente::novo();
+        ambiente
+            .gravador
+            .tratar(lote_com_nao_lidas(nao_lidas))
+            .await;
+        let resumo = ambiente.historico.resumo_de(GRUPO).expect("resumo");
+        assert_eq!(resumo.nao_lidas, esperado, "unreadCount {nao_lidas:?}");
+    }
+}
+
+#[tokio::test]
+async fn sincronizacao_nao_lidas_nao_apaga_a_que_chegou_depois() {
+    let ambiente = Ambiente::novo();
+    ambiente
+        .historico
+        .salvar_mensagem(&zap_historico::Mensagem {
+            conversa: GRUPO.to_owned(),
+            id: "NOVA".to_owned(),
+            remetente: MARCOS.to_owned(),
+            em: 900,
+            tipo: "texto".to_owned(),
+            texto: "chegou agora".to_owned(),
+            ..zap_historico::Mensagem::default()
+        })
+        .expect("mensagem ao vivo");
+    ambiente.gravador.tratar(lote_com_nao_lidas(Some(0))).await;
+    let resumo = ambiente.historico.resumo_de(GRUPO).expect("resumo");
+    assert_eq!(
+        resumo.nao_lidas, 1,
+        "a mensagem ao vivo, mais nova que o lote, segue não lida"
     );
 }

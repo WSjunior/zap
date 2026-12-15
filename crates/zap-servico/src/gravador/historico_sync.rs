@@ -132,6 +132,15 @@ impl Gravador {
             .map(|m| m.mensagem.clone())
             .collect();
         self.gravar_mensagens(&recebidas, true).await?;
+        // Numa conta recém-conectada nada está lido: o celular diz quantas faltam ler.
+        let ate = conversa.mensagens.iter().map(|m| m.mensagem.info.em).max();
+        if let (Some(nao_lidas), Some(ate)) = (conversa.nao_lidas, ate) {
+            let c = jid.clone();
+            self.servico()
+                .banco()
+                .usar(move |h| h.ler_pelo_celular(&c, nao_lidas, ate))
+                .await?;
+        }
         let mut falhas = 0;
         for mensagem in &conversa.mensagens {
             let id = &mensagem.mensagem.info.id;

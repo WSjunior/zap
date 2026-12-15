@@ -737,6 +737,7 @@ async fn votos_que_vem_no_historico() {
             jid: jid(GRUPO),
             nome: None,
             nome_exibicao: None,
+            nao_lidas: None,
             mensagens: vec![MensagemHistorico {
                 mensagem: msg_grupo("E1", MARCOS, false, 100, enquete("x")),
                 estrelada: false,

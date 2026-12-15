@@ -360,8 +360,9 @@ pub struct PresencaContato {
 /// entra na chave, porque o ao vivo e o histórico podem trazer o mesmo autor por `@lid` num e por
 /// telefone no outro.
 ///
-/// Fica de fora o que o serviço não lê: `unreadCount`, `archived` e os demais campos da conversa
-/// (o estado da conversa vem do app state), e o resto do `HistorySync`.
+/// Fica de fora o que o serviço não lê: `archived` e os demais campos da conversa (o estado da
+/// conversa vem do app state), e o resto do `HistorySync`. O `unreadCount` entra: numa conta
+/// recém-conectada é ele que diz o que o celular já leu.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoteHistorico {
     /// Tipo do lote (`syncType`). O serviço avisa a janela nos `ON_DEMAND`.
@@ -387,6 +388,8 @@ pub struct ConversaHistorico {
     pub nome: Option<String>,
     /// Nome de exibição (`displayName`).
     pub nome_exibicao: Option<String>,
+    /// Mensagens recebidas ainda não lidas no celular (`unreadCount`), contadas das mais recentes.
+    pub nao_lidas: Option<u32>,
     /// Mensagens convertidas, na ordem do lote.
     pub mensagens: Vec<MensagemHistorico>,
 }

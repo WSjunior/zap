@@ -171,6 +171,37 @@ impl Historico {
         self.atualizar_conversa(jid, "lida_ate = MAX(lida_ate, ?)", vec![Value::from(em)])
     }
 
+    /// A leitura que o celular manda no histórico (`unreadCount`): lidas todas as recebidas até
+    /// `ate`, menos as `nao_lidas` mais recentes. A mensagem que chegou depois de `ate` (ao vivo,
+    /// mais nova que o lote) não muda; com menos recebidas que `nao_lidas`, nada muda.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroHistorico::Sqlite`] quando a consulta ou a gravação falha.
+    pub fn ler_pelo_celular(
+        &self,
+        jid: &str,
+        nao_lidas: u32,
+        ate: i64,
+    ) -> Result<(), ErroHistorico> {
+        // As mesmas recebidas que a contagem de não lidas conta (a ligação perdida conta).
+        let ponto: Option<i64> = self
+            .conexao()
+            .query_row(
+                "SELECT n.em FROM mensagens n WHERE n.conversa = ? AND n.de_mim = 0 AND n.em <= ?
+			AND NOT EXISTS (SELECT 1 FROM chamadas ch WHERE ch.conversa = n.conversa AND ch.id = n.id
+				AND ch.situacao <> 'perdida')
+		ORDER BY n.em DESC, n.seq DESC LIMIT 1 OFFSET ?",
+                params![jid, ate, nao_lidas],
+                |l| l.get(0),
+            )
+            .optional()?;
+        match ponto {
+            Some(em) => self.avancar_lida(jid, em),
+            None => Ok(()),
+        }
+    }
+
     /// O "Marcar como não lida" do WhatsApp: não mexe em `lida_ate`.
     ///
     /// # Errors

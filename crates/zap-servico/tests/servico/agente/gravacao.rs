@@ -173,6 +173,7 @@ async fn gravar_do_historico(gravador: &Gravador, recebida: MensagemRecebida) {
                 jid: conversa,
                 nome: None,
                 nome_exibicao: None,
+                nao_lidas: None,
                 mensagens: vec![MensagemHistorico {
                     mensagem: recebida,
                     estrelada: false,
