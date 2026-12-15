@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use wacore_binary::Jid;
+use wacore_binary::{Jid, JidExt};
 use waproto::protobuf::MessageField;
 use waproto::whatsapp as wa;
 use whatsapp_rust::types::events::InboundMessage;
@@ -63,7 +63,9 @@ pub(crate) fn converter_origem(origem: &MessageSource) -> OrigemMensagem {
         chat: origem.chat.clone(),
         remetente: origem.sender.to_non_ad(),
         de_mim: origem.is_from_me,
-        grupo: origem.is_group,
+        // A whatsapp-rust não preenche o `is_group` do recibo: o grupo também sai do JID da
+        // conversa.
+        grupo: origem.is_group || origem.chat.is_group(),
         remetente_alt: origem.sender_alt.as_ref().map(Jid::to_non_ad),
         destinatario_alt: origem.recipient_alt.as_ref().map(Jid::to_non_ad),
     }

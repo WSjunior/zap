@@ -15,6 +15,7 @@ use crate::modelo::grupo::{
     CliqueFoto, LIMITE_DESCRICAO, LIMITE_NOME, clique_foto, conferir_descricao, conferir_nome,
     pode_editar, restantes,
 };
+use crate::modelo::numero::{SEM_NOME, numero_do_participante, numero_exibido};
 use crate::telas::lateral::caixa_busca;
 use crate::tema::{fonte, medida};
 use crate::ui::campo::{CampoTexto, EventoCampo};
@@ -407,7 +408,7 @@ impl Zap {
                 let nome_p = if p.eu {
                     "Você".to_owned()
                 } else if p.nome.is_empty() {
-                    numero_exibido(&p.telefone)
+                    numero_do_participante(&p).unwrap_or_else(|| SEM_NOME.to_owned())
                 } else {
                     p.nome.clone()
                 };
@@ -445,7 +446,7 @@ impl Zap {
                                         div()
                                             .text_size(px(13.))
                                             .text_color(t.texto_secundario)
-                                            .child(numero_exibido(&p.telefone)),
+                                            .child(numero_do_participante(&p).unwrap_or_default()),
                                     )
                                 }),
                         )
@@ -548,7 +549,7 @@ impl Zap {
                 format!(
                     "Conversar com {}",
                     if p.nome.is_empty() {
-                        numero_exibido(&p.telefone)
+                        numero_do_participante(p).unwrap_or_else(|| SEM_NOME.to_owned())
                     } else {
                         p.nome.clone()
                     }
@@ -1215,6 +1216,7 @@ impl Zap {
                                 .child(div().flex_1().min_w_0().truncate().child(
                                     if r.nome.is_empty() {
                                         numero_exibido(&r.participante)
+                                            .unwrap_or_else(|| SEM_NOME.to_owned())
                                     } else {
                                         r.nome.clone()
                                     },
@@ -1249,11 +1251,6 @@ impl Zap {
                 .child(datas::dia_e_hora(m.em, agora, &self.fuso)),
         )
     }
-}
-
-/// "+5564..." a partir do JID da conversa direta (o `telefone` do participante).
-fn numero_exibido(jid: &str) -> String {
-    format!("+{}", jid.split(['@', ':']).next().unwrap_or_default())
 }
 
 /// Linha com título, explicação e interruptor à direita.
@@ -1315,15 +1312,6 @@ mod testes {
             estado: estado.into(),
             em,
         }
-    }
-
-    #[test]
-    fn numero_do_membro_sem_o_dominio() {
-        assert_eq!(
-            numero_exibido("5511900000002@s.whatsapp.net"),
-            "+5511900000002"
-        );
-        assert_eq!(numero_exibido("5511900000002"), "+5511900000002");
     }
 
     #[test]

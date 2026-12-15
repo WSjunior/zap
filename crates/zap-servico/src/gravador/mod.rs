@@ -43,7 +43,7 @@ use crate::erro::ErroServico;
 use crate::servico::Servico;
 
 pub(crate) use conteudo::{precisa_bruto, serializar};
-pub(crate) use grupos::{grupo_para_banco, participante_e_meu};
+pub(crate) use grupos::{e_da_conta, grupo_para_banco, participante_e_meu};
 
 /// Meta com o motivo de votos não confiáveis (entra no `sincronizado` do `GET /status`).
 const META_VOTOS_ERRO: &str = "lembrete_votos_erro";
@@ -457,8 +457,8 @@ impl ReceptorEventos for Gravador {
     }
 }
 
-/// Trava um estado em memória do gravador. Um pânico no meio deixa só um mapa ou uma lista, sem
-/// invariante a proteger.
-fn travar<T>(trava: &Mutex<T>) -> MutexGuard<'_, T> {
+/// Trava um estado em memória (do gravador, das chamadas). Um pânico no meio deixa só um mapa,
+/// uma lista ou a chamada da vez, sem invariante a proteger.
+pub(crate) fn travar<T>(trava: &Mutex<T>) -> MutexGuard<'_, T> {
     trava.lock().unwrap_or_else(PoisonError::into_inner)
 }

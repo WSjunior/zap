@@ -153,12 +153,15 @@ fn estado_entrega_so_avanca() {
         m.estado = "enviada".to_owned();
         salvar(&b.db, &m);
     }
-    b.db.atualizar_estado("g1@g.us", &jids(&["A1", "A2"]), "lida")
-        .expect("lida");
-    b.db.atualizar_estado("g1@g.us", &jids(&["A1"]), "entregue")
-        .expect("entregue");
-    b.db.atualizar_estado("g1@g.us", &jids(&["A2"]), "erro")
-        .expect("erro");
+    let mudaram = [
+        b.db.atualizar_estado("g1@g.us", &jids(&["A1", "A2"]), "lida")
+            .expect("lida"),
+        b.db.atualizar_estado("g1@g.us", &jids(&["A1"]), "entregue")
+            .expect("entregue"),
+        b.db.atualizar_estado("g1@g.us", &jids(&["A2"]), "erro")
+            .expect("erro"),
+    ];
+    assert_eq!(mudaram, [2, 0, 0], "só conta a mensagem que mudou");
     assert_eq!(
         linha(
             &b.db,
@@ -555,4 +558,23 @@ fn resolver_conversa_pelo_lid_acha_o_telefone() {
         "551190000031@s.whatsapp.net",
         "app state pelo @lid deveria cair no telefone"
     );
+}
+
+#[test]
+fn ler_pelo_celular_nao_esconde_a_nao_lida_do_mesmo_segundo() {
+    let b = abrir_teste();
+    for (id, em) in [("A", 100), ("B", 200), ("C", 200), ("D", 300)] {
+        salvar(
+            &b.db,
+            &Mensagem {
+                em,
+                ..msg(id, "oi")
+            },
+        );
+    }
+    // Duas não lidas no celular: D e C; B, lida, é do mesmo segundo de C.
+    b.db.ler_pelo_celular("g1@g.us", 2, 300).expect("ler");
+    let nao_lidas = b.db.resumo_de("g1@g.us").expect("resumo").nao_lidas;
+    // A leitura vai em segundos: B, do segundo de C, volta junto, e nenhuma não lida some.
+    assert_eq!(nao_lidas, 3, "B, C e D");
 }

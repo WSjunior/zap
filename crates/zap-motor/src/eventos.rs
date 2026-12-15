@@ -100,12 +100,7 @@ pub(crate) fn converter_evento(
         }
         Event::Messages(lote) => converter_lote(lote),
         Event::Receipt(recibo) => Some(EventoMotor::Recibo(Recibo {
-            origem: zap_motor_contrato::OrigemMensagem {
-                // A whatsapp-rust não preenche o `is_group` do recibo; o grupo vem da conversa.
-                grupo: recibo.source.is_group
-                    || recibo.source.chat.server == wacore_binary::Server::Group,
-                ..converter_origem(&recibo.source)
-            },
+            origem: converter_origem(&recibo.source),
             ids: recibo.message_ids.iter().map(ToString::to_string).collect(),
             em: recibo.timestamp.as_secs(),
             tipo: tipo_do_recibo(&recibo.r#type),

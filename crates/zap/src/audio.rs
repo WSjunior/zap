@@ -52,10 +52,7 @@ impl PontaAudio for AudioDoSistema {
     fn encerrada(&self, id: &str, _situacao: SituacaoChamada, _motivo: MotivoFim) {
         // Só o áudio desta chamada: o de uma chamada nova, aberto enquanto esta gravava o
         // registro, continua.
-        let mut aberta = self.travar();
-        if aberta.as_ref().is_some_and(|a| a.id.as_deref() == Some(id)) {
-            soltar(aberta.take());
-        }
+        soltar(self.travar().take_if(|a| a.id.as_deref() == Some(id)));
     }
 }
 

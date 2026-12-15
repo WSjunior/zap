@@ -9,7 +9,8 @@ use zap_api::{EstadoChamada, Evento, ItemTranscricao};
 use zap_historico::{RegistroChamada, SituacaoChamada};
 use zap_motor_contrato::ErroMotor;
 use zap_motor_contrato::{
-    CanaisAudio, ChamadaRecebida, EventoMotor, MotivoFim, PEDACOS_NO_ALTO_FALANTE, async_trait,
+    CanaisAudio, ChamadaRecebida, EventoMotor, MotivoFim, PEDACOS_NO_ALTO_FALANTE, ParLidTelefone,
+    async_trait,
 };
 use zap_servico::{
     Chamadas, Conta, Entrada, ErroChamada, PRAZO_ATENDER, PRAZO_TOQUE, PontaAudio, ResultadoLigacao,
@@ -207,6 +208,20 @@ async fn estado_chamada_atendida_encerra_com_a_duracao_desde_a_conexao() {
         [("C1".to_owned(), SituacaoChamada::Atendida)]
     );
     assert!(t.chamadas.estado().is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn estado_chamada_pelo_lid_que_o_motor_conhece_vai_para_a_conversa_do_telefone() {
+    let mut t = Teste::novo();
+    t.base.motor.programar(
+        "par_lid",
+        Ok::<_, ErroMotor>(Some(ParLidTelefone {
+            lid: jid("777@lid"),
+            telefone: jid(MARCOS),
+        })),
+    );
+    t.chegar("C1", "777@lid").await;
+    assert_eq!(t.estado().await.com, MARCOS);
 }
 
 #[tokio::test(start_paused = true)]

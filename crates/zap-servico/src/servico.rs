@@ -165,6 +165,19 @@ impl Servico {
             jid: conversa.to_owned(),
         }));
     }
+
+    /// Manda a mensagem como está no histórico (com citação, reações e votos) e avisa que a
+    /// conversa mudou.
+    pub(crate) async fn publicar_mensagem(&self, conversa: &str, id: &str) {
+        let (c, i) = (conversa.to_owned(), id.to_owned());
+        match self.banco().ler(move |h| h.mensagem_por_id(&c, &i)).await {
+            Ok(mensagem) => {
+                self.publicar(Evento::Mensagem(Box::new(mensagem)));
+                self.publicar_conversa(conversa);
+            }
+            Err(erro) => log::warn!("erro ao ler a mensagem {id} para publicar: {erro}"),
+        }
+    }
 }
 
 /// O instante em RFC 3339, com o deslocamento do `fuso`.

@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use zap_api::{Reacao, Voto};
 
 use crate::abertura::Historico;
+use crate::chamadas::CONTA_COMO_NAO_LIDA;
 use crate::erro::ErroHistorico;
 use crate::gravacao::{
     Mensagem, numero_do_lid_em, salvar_mensagem_em, tipo_do_jid, vazio_para_nulo,
@@ -187,22 +188,36 @@ impl Historico {
         nao_lidas: u32,
         ate: i64,
     ) -> Result<(), ErroHistorico> {
-        // As mesmas recebidas que a contagem de não lidas conta (a ligação perdida conta).
-        let ponto: Option<i64> = self
-            .conexao()
-            .query_row(
+        // As mesmas recebidas que a contagem de não lidas conta (a ligação perdida conta), da
+        // última não lida (quando há) até a mais nova das lidas.
+        let ems: Vec<i64> = {
+            let conexao = self.conexao();
+            let mut consulta = conexao.prepare(&format!(
                 "SELECT n.em FROM mensagens n WHERE n.conversa = ? AND n.de_mim = 0 AND n.em <= ?
-			AND NOT EXISTS (SELECT 1 FROM chamadas ch WHERE ch.conversa = n.conversa AND ch.id = n.id
-				AND ch.situacao <> 'perdida')
-		ORDER BY n.em DESC, n.seq DESC LIMIT 1 OFFSET ?",
-                params![jid, ate, nao_lidas],
-                |l| l.get(0),
-            )
-            .optional()?;
-        match ponto {
-            Some(em) => self.avancar_lida(jid, em),
-            None => Ok(()),
-        }
+			AND {CONTA_COMO_NAO_LIDA} ORDER BY n.em DESC, n.seq DESC LIMIT ? OFFSET ?"
+            ))?;
+            let (limite, pulo) = if nao_lidas == 0 {
+                (1, 0)
+            } else {
+                (2, nao_lidas - 1)
+            };
+            consulta
+                .query_map(params![jid, ate, limite, pulo], |l| l.get(0))?
+                .collect::<Result<_, _>>()?
+        };
+        let (ultima_nao_lida, lida) = match ems[..] {
+            [lida] if nao_lidas == 0 => (None, lida),
+            [ultima, lida] => (Some(ultima), lida),
+            _ => return Ok(()),
+        };
+        // A leitura vai em segundos: a lida do mesmo segundo da última não lida volta a contar,
+        // para nenhuma não lida sumir.
+        let ate_onde = if ultima_nao_lida == Some(lida) {
+            lida - 1
+        } else {
+            lida
+        };
+        self.avancar_lida(jid, ate_onde)
     }
 
     /// O "Marcar como não lida" do WhatsApp: não mexe em `lida_ate`.
@@ -260,7 +275,7 @@ impl Historico {
     }
 
     /// Avança o estado de entrega das mensagens minhas (enviada, entregue, lida); nunca regride,
-    /// e "erro" só substitui "enviada".
+    /// e "erro" só substitui "enviada". Devolve quantas mensagens mudaram.
     ///
     /// # Errors
     ///
@@ -270,15 +285,16 @@ impl Historico {
         conversa: &str,
         ids: &[String],
         estado: &str,
-    ) -> Result<(), ErroHistorico> {
+    ) -> Result<usize, ErroHistorico> {
         let conexao = self.conexao();
+        let mut mudaram = 0;
         if estado == "erro" {
             let mut atualizar = conexao.prepare(
                 "UPDATE mensagens SET estado = 'erro'
 				WHERE conversa = ? AND id = ? AND de_mim = 1 AND (estado IS NULL OR estado = 'enviada')",
             )?;
             for id in ids {
-                atualizar.execute(params![conversa, id])?;
+                mudaram += atualizar.execute(params![conversa, id])?;
             }
         } else {
             let mut atualizar = conexao.prepare(
@@ -288,10 +304,10 @@ impl Historico {
 				(CASE ?1 WHEN 'enviada' THEN 1 WHEN 'entregue' THEN 2 WHEN 'lida' THEN 3 ELSE 0 END)",
             )?;
             for id in ids {
-                atualizar.execute(params![estado, conversa, id])?;
+                mudaram += atualizar.execute(params![estado, conversa, id])?;
             }
         }
-        Ok(())
+        Ok(mudaram)
     }
 
     /// Troca o texto da mensagem e marca como editada.

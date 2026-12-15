@@ -12,6 +12,7 @@ use zap_api::{
 use zap_regras::{destino, midia};
 
 use crate::abertura::Historico;
+use crate::chamadas::{CONTA_COMO_NAO_LIDA, TIPO_CHAMADA};
 use crate::citacao::{citacao_do_payload, limitar_citacao};
 use crate::erro::ErroHistorico;
 use crate::gravacao::candidatos_em;
@@ -173,10 +174,10 @@ impl Historico {
     /// [`ErroHistorico::Sqlite`] quando a consulta falha.
     pub fn nao_lidas_de(&self, conversa: &str) -> Result<Vec<ChaveMensagem>, ErroHistorico> {
         let conexao = self.conexao();
-        let mut comando = conexao.prepare(
+        let mut comando = conexao.prepare(&format!(
             "SELECT m.id, COALESCE(m.remetente, ''), m.em FROM mensagens m JOIN conversas c ON c.jid = m.conversa
-		WHERE m.conversa = ? AND m.de_mim = 0 AND m.em > c.lida_ate AND m.tipo <> 'chamada' ORDER BY m.em",
-        )?;
+		WHERE m.conversa = ? AND m.de_mim = 0 AND m.em > c.lida_ate AND m.tipo <> '{TIPO_CHAMADA}' ORDER BY m.em",
+        ))?;
         let chaves = comando
             .query_map([conversa], |l| {
                 Ok(ChaveMensagem {
@@ -266,8 +267,7 @@ pub(crate) fn consulta_resumo() -> String {
 		COALESCE(u.texto, ''), COALESCE(u.tipo, ''), COALESCE({autor}, ''), COALESCE(u.estado, ''),
 		COALESCE(u.de_mim, 0), COALESCE(u.apagada, 0),
 		(SELECT count(*) FROM mensagens n WHERE n.conversa = c.jid AND n.de_mim = 0 AND n.em > c.lida_ate
-			AND NOT EXISTS (SELECT 1 FROM chamadas ch WHERE ch.conversa = n.conversa AND ch.id = n.id
-				AND ch.situacao <> 'perdida')),
+			AND {CONTA_COMO_NAO_LIDA}),
 		c.marcada_nao_lida, c.arquivada, c.favorita, COALESCE(c.fixada_em, 0), COALESCE(c.silenciada_ate, 0),
 		COALESCE(c.comunidade, ''), COALESCE(com.nome, ''), c.eh_avisos, c.so_admins, c.sou_admin, c.saiu,
 		c.temporarias
@@ -614,7 +614,7 @@ fn mensagem_na_ponta(
         .query_row(
             &format!(
                 "SELECT id, COALESCE(remetente, ''), de_mim, em FROM mensagens
-		WHERE conversa = ? AND tipo NOT IN ('sistema', 'chamada') ORDER BY em {ordem}, seq {ordem} LIMIT 1"
+		WHERE conversa = ? AND tipo NOT IN ('sistema', '{TIPO_CHAMADA}') ORDER BY em {ordem}, seq {ordem} LIMIT 1"
             ),
             [conversa],
             |l| {

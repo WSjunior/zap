@@ -15,6 +15,7 @@ use crate::app::Zap;
 use crate::assets::FONTE_MONO;
 use crate::datas;
 use crate::modelo::chamada::{self, ChamadaAtual, CorLigacao, Fala, Fase};
+use crate::modelo::numero::{SEM_NOME, numero_exibido};
 use crate::tema::fonte;
 use crate::ui::comum::{avatar, botao_icone_cor};
 use crate::ui::icone::{Icone, icone};
@@ -61,10 +62,7 @@ impl Zap {
 
     /// Redesenha a cada segundo enquanto o relógio da chamada corre.
     fn acompanhar_relogio(&mut self, cx: &mut Context<Self>) {
-        let correndo = self
-            .chamada
-            .as_ref()
-            .is_some_and(|c| c.fase == Fase::EmChamada && c.conectada_em > 0);
+        let correndo = self.chamada.as_ref().is_some_and(ChamadaAtual::correndo);
         if !correndo {
             self.relogio_chamada = None;
             return;
@@ -84,10 +82,13 @@ impl Zap {
 
     /// O nome da conversa, ou o telefone dela.
     pub(crate) fn nome_da_conversa(&self, jid: &str) -> String {
-        self.conversa(jid)
+        let conversa = self.conversa(jid);
+        conversa
             .map(|c| c.nome.clone())
             .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| format!("+{}", jid.split('@').next().unwrap_or_default()))
+            .or_else(|| numero_exibido(jid))
+            .or_else(|| conversa.and_then(|c| numero_exibido(&c.numero)))
+            .unwrap_or_else(|| SEM_NOME.to_owned())
     }
 
     /// Liga para a conversa direta `jid`; a tela aparece com o evento `chamada`.
@@ -183,7 +184,7 @@ impl Zap {
             .map(|x| x.foto_id.clone())
             .unwrap_or_default();
         let foto = self.foto(&c.com, &foto_id, cx);
-        let relogio = c.fase == Fase::EmChamada && c.conectada_em > 0;
+        let relogio = c.correndo();
         let situacao = c.situacao(Timestamp::now().as_second());
         let botoes: Vec<AnyElement> = match c.fase {
             Fase::Tocando => {
@@ -284,7 +285,8 @@ impl Zap {
             Fase::Chamando => format!("Chamando {nome}…"),
             Fase::EmChamada => format!("Em chamada com {nome}"),
         };
-        let relogio = (c.fase == Fase::EmChamada && c.conectada_em > 0)
+        let relogio = c
+            .correndo()
             .then(|| chamada::relogio(Timestamp::now().as_second() - c.conectada_em));
         let mini = |id: &'static str, i: Icone, fundo: Hsla| {
             div()

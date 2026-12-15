@@ -272,7 +272,7 @@ impl Zap {
             .flex()
             .flex_col()
             .children(sugestoes.itens.into_iter().enumerate().map(|(i, s)| {
-                let nome = s.nome;
+                let (nome, texto) = (s.nome, s.texto);
                 div()
                     .id(("mencao", i))
                     .px(px(16.))
@@ -294,7 +294,7 @@ impl Zap {
                         )
                     })
                     .on_click(cx.listener(move |z, _, w, cx| {
-                        z.completar_mencao(&nome, cx);
+                        z.completar_mencao(&texto, cx);
                         crate::ui::campo::focar(&z.compositor, w, cx);
                     }))
             }))

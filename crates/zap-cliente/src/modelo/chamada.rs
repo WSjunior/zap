@@ -24,7 +24,6 @@ pub(crate) struct ChamadaAtual {
     pub id: String,
     /// A conversa direta com a outra ponta.
     pub com: String,
-    pub de_mim: bool,
     /// Quando o áudio conectou, em segundos Unix; zero antes disso.
     pub conectada_em: i64,
     pub mudo: bool,
@@ -43,10 +42,14 @@ impl ChamadaAtual {
             fase,
             id: estado.id.clone(),
             com: estado.com.clone(),
-            de_mim: estado.de_mim,
             conectada_em: estado.conectada_em,
             mudo: estado.mudo,
         })
+    }
+
+    /// O áudio conectou e o relógio da chamada corre.
+    pub(crate) fn correndo(&self) -> bool {
+        self.fase == Fase::EmChamada && self.conectada_em > 0
     }
 
     /// O que vai embaixo do nome: "Chamada de voz", "Chamando…", "Conectando…" ou o relógio.
@@ -54,8 +57,8 @@ impl ChamadaAtual {
         match self.fase {
             Fase::Tocando => "Chamada de voz".to_owned(),
             Fase::Chamando => "Chamando…".to_owned(),
-            Fase::EmChamada if self.conectada_em == 0 => "Conectando…".to_owned(),
-            Fase::EmChamada => relogio(agora - self.conectada_em),
+            Fase::EmChamada if self.correndo() => relogio(agora - self.conectada_em),
+            Fase::EmChamada => "Conectando…".to_owned(),
         }
     }
 }
@@ -201,15 +204,15 @@ mod tests {
 
     #[test]
     fn tela_chamada_situacao_embaixo_do_nome() {
-        let situacao = |e: &str, conectada_em: i64, de_mim: bool, agora: i64| {
-            let mut c = ChamadaAtual::do_estado(&estado(e, conectada_em)).expect("chamada");
-            c.de_mim = de_mim;
-            c.situacao(agora)
+        let situacao = |e: &str, conectada_em: i64, agora: i64| {
+            ChamadaAtual::do_estado(&estado(e, conectada_em))
+                .expect("chamada")
+                .situacao(agora)
         };
-        assert_eq!(situacao("tocando", 0, false, 50), "Chamada de voz");
-        assert_eq!(situacao("chamando", 0, true, 50), "Chamando…");
-        assert_eq!(situacao("em_chamada", 0, false, 50), "Conectando…");
-        assert_eq!(situacao("em_chamada", 1000, false, 1134), "02:14");
+        assert_eq!(situacao("tocando", 0, 50), "Chamada de voz");
+        assert_eq!(situacao("chamando", 0, 50), "Chamando…");
+        assert_eq!(situacao("em_chamada", 0, 50), "Conectando…");
+        assert_eq!(situacao("em_chamada", 1000, 1134), "02:14");
     }
 
     #[test]

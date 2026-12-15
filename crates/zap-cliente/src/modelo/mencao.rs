@@ -6,6 +6,8 @@
 
 use zap_api::ParticipanteGrupo;
 
+use crate::modelo::numero::{SEM_NOME, numero_do_participante};
+
 /// Quantas sugestões a lista mostra.
 const LIMITE_SUGESTOES: usize = 8;
 /// Menor número que um `@` digitado à mão precisa ter para valer como menção.
@@ -18,6 +20,8 @@ pub(crate) struct Sugestao {
     pub(crate) jid: String,
     /// O telefone com `+`, quando se sabe; o `@lid` sem telefone não mostra número.
     pub(crate) telefone: Option<String>,
+    /// O que entra no campo depois do `@` ao escolher.
+    pub(crate) texto: String,
 }
 
 /// As sugestões abertas e a escolhida (a que o Enter e o Tab completam).
@@ -38,14 +42,26 @@ impl Sugestoes {
         let itens = participantes
             .iter()
             .filter(|p| !p.eu)
-            .filter(|p| {
-                crate::modelo::lista::normalizar(&p.nome).contains(&t) || p.telefone.contains(&t)
+            .map(|p| (p, numero_do_participante(p)))
+            .filter(|(p, telefone)| {
+                crate::modelo::lista::normalizar(&p.nome).contains(&t)
+                    || telefone.as_ref().is_some_and(|n| n.contains(&t))
             })
             .take(LIMITE_SUGESTOES)
-            .map(|p| Sugestao {
-                nome: p.nome.clone(),
+            .map(|(p, telefone)| Sugestao {
+                nome: if p.nome.is_empty() {
+                    telefone.clone().unwrap_or_else(|| SEM_NOME.to_owned())
+                } else {
+                    p.nome.clone()
+                },
                 jid: p.jid.clone(),
-                telefone: telefone(p),
+                // Sem nome, o usuário do JID: o envio o reconhece como menção digitada.
+                texto: if p.nome.is_empty() {
+                    p.jid.split('@').next().unwrap_or_default().to_owned()
+                } else {
+                    p.nome.clone()
+                },
+                telefone,
             })
             .collect();
         Self {
@@ -92,18 +108,6 @@ fn termo_em_aberto(antes: &str) -> Option<&str> {
     (!termo.contains(char::is_whitespace) && !colado).then_some(termo)
 }
 
-/// O telefone do participante com `+`: o do campo `telefone` ou o do próprio JID de telefone.
-fn telefone(p: &ParticipanteGrupo) -> Option<String> {
-    let numero = if !p.telefone.is_empty() {
-        p.telefone.split('@').next().unwrap_or_default()
-    } else if p.jid.ends_with("@s.whatsapp.net") {
-        p.jid.split('@').next().unwrap_or_default()
-    } else {
-        ""
-    };
-    (!numero.is_empty()).then(|| format!("+{numero}"))
-}
-
 /// O texto do campo ao escolher a sugestão: `@Nome ` no lugar do `@termo` antes do cursor.
 pub(crate) fn texto_completado(nome: &str) -> String {
     format!("@{nome} ")
@@ -116,6 +120,9 @@ pub(crate) fn para_envio(
     texto: &str,
     participantes: &[ParticipanteGrupo],
 ) -> (String, Vec<String>) {
+    if !texto.contains('@') {
+        return (texto.to_owned(), Vec::new());
+    }
     let mut outros: Vec<&ParticipanteGrupo> = participantes
         .iter()
         .filter(|p| !p.eu && !p.nome.is_empty())
@@ -211,6 +218,22 @@ mod tests {
                 .telefone
                 .as_deref(),
             Some("+5500000000003")
+        );
+    }
+
+    #[test]
+    fn mencao_de_quem_nao_tem_nome_vai_pelo_numero() {
+        let sem_nome = [participante("5500000000005@s.whatsapp.net", "", "")];
+        let s = Sugestoes::para("@55", &sem_nome);
+        let item = s.atual().expect("sugestão");
+        assert_eq!(item.texto, "5500000000005");
+        let (texto, mencoes) = para_envio(&texto_completado(&item.texto), &sem_nome);
+        assert_eq!(
+            (texto.as_str(), mencoes),
+            (
+                "@5500000000005 ",
+                vec!["5500000000005@s.whatsapp.net".to_owned()]
+            )
         );
     }
 

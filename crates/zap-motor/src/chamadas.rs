@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use whatsapp_rust::time::Timestamp;
 use whatsapp_rust::types::call::{CallAction, ElsewhereOutcome, IncomingCall};
@@ -76,22 +76,21 @@ pub(crate) struct Ofertas(Arc<Mutex<HashMap<String, IncomingCall>>>);
 impl Ofertas {
     /// Guarda a oferta ao vivo e esquece a chamada que acabou.
     pub(crate) fn observar(&self, evento: &Event) {
-        let mut ofertas = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         match evento {
             Event::IncomingCall(chamada) => match &chamada.action {
                 CallAction::Offer { call_id, .. } if !chamada.offline && !chamada.call_ended => {
-                    ofertas.insert(call_id.clone(), (**chamada).clone());
+                    self.travar().insert(call_id.clone(), (**chamada).clone());
                 }
                 CallAction::Terminate { call_id, .. } => {
-                    ofertas.remove(call_id);
+                    self.travar().remove(call_id);
                 }
                 _ => {}
             },
             Event::MissedCall(perdida) => {
-                ofertas.remove(&perdida.call_id);
+                self.travar().remove(&perdida.call_id);
             }
             Event::CallEndedElsewhere(outro) => {
-                ofertas.remove(&outro.call_id);
+                self.travar().remove(&outro.call_id);
             }
             _ => {}
         }
@@ -100,10 +99,7 @@ impl Ofertas {
     /// A oferta `id` está no registro.
     #[cfg(test)]
     pub(crate) fn tocando(&self, id: &str) -> bool {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains_key(id)
+        self.travar().contains_key(id)
     }
 
     /// Usa a oferta `id`, que está tocando, em `acao`: ela sai do registro enquanto a ação roda
@@ -118,19 +114,18 @@ impl Ofertas {
         F: Future<Output = (IncomingCall, Result<T, ErroMotor>)>,
     {
         let oferta = self
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .travar()
             .remove(id)
             .ok_or_else(|| ErroMotor::PedidoInvalido(format!("a chamada {id} não está tocando")))?;
         let (oferta, resultado) = acao(oferta).await;
         if resultado.is_err() {
-            self.0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(id.to_owned(), oferta);
+            self.travar().insert(id.to_owned(), oferta);
         }
         resultado
+    }
+
+    fn travar(&self) -> MutexGuard<'_, HashMap<String, IncomingCall>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

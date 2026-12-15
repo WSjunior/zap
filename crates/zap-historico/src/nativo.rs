@@ -98,29 +98,11 @@ impl Historico {
             } else {
                 continue;
             };
-            let antes = self.estado_da_mensagem(conversa, id)?;
-            self.atualizar_estado(conversa, std::slice::from_ref(id), estado)?;
-            if self.estado_da_mensagem(conversa, id)? != antes {
+            if self.atualizar_estado(conversa, std::slice::from_ref(id), estado)? > 0 {
                 mudaram.push((id.clone(), estado));
             }
         }
         Ok(mudaram)
-    }
-
-    fn estado_da_mensagem(
-        &self,
-        conversa: &str,
-        id: &str,
-    ) -> Result<Option<String>, ErroHistorico> {
-        Ok(self
-            .conexao()
-            .query_row(
-                "SELECT estado FROM mensagens WHERE conversa = ? AND id = ?",
-                params![conversa, id],
-                |l| l.get(0),
-            )
-            .optional()?
-            .flatten())
     }
 
     /// Recibos da mensagem, do mais antigo para o mais recente, com o nome do participante pelas

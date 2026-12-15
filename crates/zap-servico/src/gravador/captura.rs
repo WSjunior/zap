@@ -18,7 +18,7 @@ use zap_regras::midia::opcoes_enquete;
 
 use crate::erro::ErroServico;
 use crate::gravador::conteudo::{extrair_conteudo, precisa_bruto, serializar};
-use crate::gravador::{AntesDeGravar, Gravador, META_VOTOS_ERRO, MensagemInserida};
+use crate::gravador::{AntesDeGravar, Gravador, META_VOTOS_ERRO, MensagemInserida, e_da_conta};
 
 impl Gravador {
     /// Grava um lote de mensagens, o lote inteiro de uma vez.
@@ -252,19 +252,7 @@ impl Gravador {
     /// Manda a mensagem como está no histórico (com citação, reações e votos) e avisa que a
     /// conversa mudou.
     pub(super) async fn publicar_mensagem(&self, conversa: &str, id: &str) {
-        let (c, i) = (conversa.to_owned(), id.to_owned());
-        match self
-            .servico()
-            .banco()
-            .ler(move |h| h.mensagem_por_id(&c, &i))
-            .await
-        {
-            Ok(mensagem) => {
-                self.publicar(Evento::Mensagem(Box::new(mensagem)));
-                self.servico().publicar_conversa(conversa);
-            }
-            Err(erro) => log::warn!("erro ao ler a mensagem {id} para publicar: {erro}"),
-        }
+        self.servico().publicar_mensagem(conversa, id).await;
     }
 
     /// Votos que o histórico traz junto da enquete, já decifrados.
@@ -702,7 +690,7 @@ impl Gravador {
         let (c, ids) = (conversa.clone(), recibo.ids.clone());
         self.servico()
             .banco()
-            .usar(move |h| h.atualizar_estado(&c, &ids, estado))
+            .usar(move |h| h.atualizar_estado(&c, &ids, estado).map(drop))
             .await?;
         self.publicar(Evento::Recibo(EventoRecibo {
             conversa: conversa.clone(),
@@ -717,14 +705,20 @@ impl Gravador {
     /// da mensagem", sem voltar atrás) e muda o tique só quando todos os membros chegaram lá. O
     /// recibo de outro aparelho meu não é de membro.
     async fn recibo_de_grupo(&self, conversa: String, recibo: Recibo) -> Result<(), ErroServico> {
-        let membro = recibo.origem.remetente.to_non_ad();
+        let mut membro = recibo.origem.remetente.to_non_ad();
         let motor = self.servico().motor();
-        if [motor.eu(), motor.meu_lid()]
-            .iter()
-            .flatten()
-            .any(|eu| eu.user == membro.user)
-        {
+        if e_da_conta(&membro, motor.eu().as_ref(), motor.meu_lid().as_ref()) {
             return Ok(());
+        }
+        // O mesmo membro chega pelo telefone ou pelo `@lid`: guardado pelo telefone quando ele é
+        // conhecido, para contar uma vez só.
+        if membro.server == Server::Lid {
+            let numero = self
+                .numero(&membro, recibo.origem.remetente_alt.as_ref())
+                .await;
+            if !numero.is_empty() {
+                membro = Jid::pn(numero);
+            }
         }
         let estado = match recibo.tipo {
             TipoRecibo::Lida => "lida",

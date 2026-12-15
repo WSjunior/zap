@@ -271,14 +271,14 @@ impl Nucleo {
             return;
         }
         self.parar_de_tocar(portas);
-        let pausado = self.estado.pausado_ate.is_some_and(|ate| agora < ate);
-        if !toca || !self.com_avisos || pausado {
+        if !toca || !self.com_avisos || self.estado.pausado(agora) {
             return;
         }
+        // Sem a conversa, o telefone; o `@lid` não é telefone e não aparece.
         let titulo = portas.resumo(&chamada.com).map_or_else(
-            |_| {
-                let numero = chamada.com.split('@').next().unwrap_or_default();
-                format!("+{numero}")
+            |_| match chamada.com.split_once('@') {
+                Some((numero, "s.whatsapp.net")) => format!("+{numero}"),
+                _ => "Sem nome".to_owned(),
             },
             |resumo| resumo.nome,
         );
@@ -348,7 +348,7 @@ impl Nucleo {
 
     /// Liga a pausa; se já estiver pausado, o mesmo item retoma.
     fn pausar(&mut self, ate: Timestamp, agora: Timestamp) {
-        let pausado = self.estado.pausado_ate.is_some_and(|fim| agora < fim);
+        let pausado = self.estado.pausado(agora);
         self.estado.pausado_ate = if pausado { None } else { Some(ate) };
         self.mostrar_pausa(!pausado);
     }

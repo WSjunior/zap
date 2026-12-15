@@ -94,18 +94,11 @@ impl Gravador {
     /// Se a conta está entre os membros, pelo telefone ou pelo `@lid`.
     fn algum_sou_eu(&self, membros: &[MembroNotificado]) -> bool {
         let motor = self.servico().motor();
-        let proprios: Vec<Jid> = [motor.eu(), motor.meu_lid()]
-            .into_iter()
-            .flatten()
-            .collect();
+        let (eu, meu_lid) = (motor.eu(), motor.meu_lid());
         membros.iter().any(|membro| {
-            proprios.iter().any(|proprio| {
-                membro.jid.user == proprio.user
-                    || membro
-                        .telefone
-                        .as_ref()
-                        .is_some_and(|t| t.user == proprio.user)
-            })
+            std::iter::once(&membro.jid)
+                .chain(membro.telefone.as_ref())
+                .any(|jid| e_da_conta(jid, eu.as_ref(), meu_lid.as_ref()))
         })
     }
 
@@ -293,6 +286,14 @@ fn membros_alem_de_mim(info: &InfoGrupo, eu: Option<&Jid>, meu_lid: Option<&Jid>
         info.quantidade_participantes
             .map_or(0, |n| n.saturating_sub(1))
     }
+}
+
+/// Se o JID é da própria conta, pelo telefone ou pelo `@lid`, comparando só o usuário.
+pub(crate) fn e_da_conta(jid: &Jid, eu: Option<&Jid>, meu_lid: Option<&Jid>) -> bool {
+    [eu, meu_lid]
+        .into_iter()
+        .flatten()
+        .any(|proprio| proprio.user == jid.user)
 }
 
 /// Se o participante é a própria conta: pelo telefone (o JID ou o telefone dele contra `eu`) ou

@@ -25,6 +25,14 @@ pub struct EstadoTray {
     pub janela_focada: bool,
 }
 
+impl EstadoTray {
+    /// As notificações estão pausadas em `agora`.
+    #[must_use]
+    pub fn pausado(&self, agora: Timestamp) -> bool {
+        self.pausado_ate.is_some_and(|ate| agora < ate)
+    }
+}
+
 /// Aplica as regras do WhatsApp: nada de conversa silenciada ou arquivada, nada das minhas
 /// mensagens, nada de canal ou status, nada durante a pausa, nada da conversa que está na tela
 /// com a janela em foco e nada de mensagem antiga demais.
@@ -36,7 +44,7 @@ pub fn deve_notificar(
 ) -> bool {
     let fora_da_lista =
         mensagem.conversa.ends_with("@newsletter") || mensagem.conversa.ends_with("@broadcast");
-    let pausado = estado.pausado_ate.is_some_and(|ate| agora < ate);
+    let pausado = estado.pausado(agora);
     let em_foco = estado.janela_focada && estado.conversa_em_foco == mensagem.conversa;
     !(mensagem.de_mim
         || conversa.arquivada

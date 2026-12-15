@@ -12,6 +12,12 @@ use crate::json;
 /// O `tipo` da linha da ligação em `mensagens`.
 pub const TIPO_CHAMADA: &str = "chamada";
 
+/// Condição SQL sobre a mensagem `n` que conta como não lida quando recebida depois da leitura:
+/// toda mensagem, menos a linha de ligação que não foi perdida.
+pub(crate) const CONTA_COMO_NAO_LIDA: &str =
+    "(n.tipo <> 'chamada' OR NOT EXISTS (SELECT 1 FROM chamadas ch
+	WHERE ch.conversa = n.conversa AND ch.id = n.id AND ch.situacao <> 'perdida'))";
+
 /// Como a ligação terminou, para o histórico.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SituacaoChamada {

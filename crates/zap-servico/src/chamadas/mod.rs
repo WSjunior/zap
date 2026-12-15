@@ -23,13 +23,13 @@ mod rotas;
 
 use std::collections::HashSet;
 use std::future::Future;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use thiserror::Error;
 use tokio::sync::{Notify, oneshot};
 use tokio::time::Instant;
-use wacore_binary::Jid;
+use wacore_binary::{Jid, Server};
 
 use zap_api::{EstadoChamada, Evento, ItemTranscricao};
 use zap_historico::{RegistroChamada, SituacaoChamada};
@@ -39,6 +39,7 @@ use zap_motor_contrato::{
 };
 
 use crate::ErroServico;
+use crate::gravador::travar;
 use crate::servico::Servico;
 use crate::servidor::Servidor;
 
@@ -199,13 +200,13 @@ struct Ativa {
 }
 
 impl Ativa {
-    fn tocando(chamada: &ChamadaRecebida, com: String) -> Self {
+    fn nova(id: String, com: String, de_mim: bool, em: i64, fase: Fase) -> Self {
         Self {
-            id: chamada.id.clone(),
+            id,
             com,
-            de_mim: false,
-            em: chamada.em,
-            fase: Fase::Tocando,
+            de_mim,
+            em,
+            fase,
             pedido: false,
             fim: None,
             alca: None,
@@ -225,7 +226,12 @@ impl Ativa {
         self.toca(id) && !self.pedido
     }
 
-    fn estado(&self, estado: &str) -> EstadoChamada {
+    /// O estado da chamada na fase em que ela está.
+    fn estado(&self) -> EstadoChamada {
+        self.estado_como(self.fase.nome())
+    }
+
+    fn estado_como(&self, estado: &str) -> EstadoChamada {
         EstadoChamada {
             estado: estado.to_owned(),
             id: self.id.clone(),
@@ -267,7 +273,7 @@ impl Chamadas {
         self.travar()
             .as_ref()
             .filter(|a| !a.id.is_empty())
-            .map(|a| a.estado(a.fase.nome()))
+            .map(Ativa::estado)
     }
 
     /// Trata um evento de chamada do motor; os outros eventos não fazem nada.
@@ -323,7 +329,7 @@ impl Chamadas {
                     a.fim = None;
                     a.alca = Some(Arc::clone(&alca));
                     a.fase = Fase::EmChamada;
-                    Some(a.estado(Fase::EmChamada.nome()))
+                    Some(a.estado())
                 }
                 _ => None,
             }
@@ -333,13 +339,7 @@ impl Chamadas {
             alca.desligar().await;
             return Err(ErroChamada::NaoTocando(id.to_owned()));
         };
-        self.acompanhar(id.to_owned(), Arc::clone(&alca));
-        let levada = self.nucleo.ponta.iniciada(&estado);
-        self.publicar(estado);
-        if !levada {
-            log::warn!("chamada {id} sem quem leve o áudio: desligada");
-            alca.desligar().await;
-        }
+        self.comecar(estado, alca).await;
         Ok(())
     }
 
@@ -462,7 +462,7 @@ impl Chamadas {
             let mut ativa = self.travar();
             ativa.as_mut().filter(|a| a.id == alca.id()).map(|a| {
                 a.mudo = mudo;
-                a.estado(a.fase.nome())
+                a.estado()
             })
         };
         if let Some(estado) = estado {
@@ -495,19 +495,13 @@ impl Chamadas {
             if ativa.is_some() {
                 return Err(ErroChamada::Ocupado);
             }
-            *ativa = Some(Ativa {
-                id: String::new(),
-                com: para.to_owned(),
-                de_mim: true,
+            *ativa = Some(Ativa::nova(
+                String::new(),
+                para.to_owned(),
+                true,
                 em,
-                fase: Fase::Chamando,
-                pedido: false,
-                fim: None,
-                alca: None,
-                conectada: None,
-                mudo: false,
-                resultado: None,
-            });
+                Fase::Chamando,
+            ));
         }
         let reserva = |a: &Ativa| a.id.is_empty();
         let canais = match self.nucleo.ponta.abrir(para, true).await {
@@ -536,17 +530,24 @@ impl Chamadas {
             a.id.clone_from(&id);
             a.alca = Some(Arc::clone(&alca));
             a.resultado = Some(enviar);
-            a.estado(Fase::Chamando.nome())
+            a.estado()
         };
-        self.acompanhar(id.clone(), Arc::clone(&alca));
         self.prazo_de_atender(id.clone());
+        self.comecar(estado, alca).await;
+        Ok(Ligacao { id, resultado })
+    }
+
+    /// A chamada atendida ou feita passa a valer: a alça é acompanhada e a ponta leva o áudio;
+    /// sem quem o leve, ela é desligada.
+    async fn comecar(&self, estado: EstadoChamada, alca: Arc<dyn AlcaChamada>) {
+        let id = estado.id.clone();
+        self.acompanhar(id.clone(), Arc::clone(&alca));
         let levada = self.nucleo.ponta.iniciada(&estado);
         self.publicar(estado);
         if !levada {
             log::warn!("chamada {id} sem quem leve o áudio: desligada");
             alca.desligar().await;
         }
-        Ok(Ligacao { id, resultado })
     }
 
     /// Uma chamada começou a tocar.
@@ -557,17 +558,24 @@ impl Chamadas {
             travar(&self.nucleo.ignoradas).insert(chamada.id);
             return;
         }
-        let tocando = (entrada != Entrada::Recusar).then(|| {
+        let tocando = if entrada == Entrada::Recusar {
+            None
+        } else {
             let mut ativa = self.travar();
-            if ativa.is_some() {
-                return None;
-            }
-            let nova = Ativa::tocando(&chamada, com.clone());
-            let estado = nova.estado(Fase::Tocando.nome());
-            *ativa = Some(nova);
-            Some(estado)
-        });
-        let Some(Some(estado)) = tocando else {
+            ativa.is_none().then(|| {
+                let nova = Ativa::nova(
+                    chamada.id.clone(),
+                    com.clone(),
+                    false,
+                    chamada.em,
+                    Fase::Tocando,
+                );
+                let estado = nova.estado();
+                *ativa = Some(nova);
+                estado
+            })
+        };
+        let Some(estado) = tocando else {
             // Recusada pela ponta, ou chegou durante outra chamada.
             if let Err(erro) = self.nucleo.servico.motor().recusar(&chamada.id).await {
                 log::warn!("erro ao recusar a chamada {}: {erro}", chamada.id);
@@ -667,7 +675,7 @@ impl Chamadas {
                 if let Some(enviar) = a.resultado.take() {
                     let _ = enviar.send(ResultadoLigacao::Atendida);
                 }
-                a.estado(Fase::EmChamada.nome())
+                a.estado()
             })
         };
         if let Some(estado) = estado {
@@ -748,7 +756,7 @@ impl Chamadas {
         duracao: i64,
         motivo: MotivoFim,
     ) {
-        let estado = ativa.estado("encerrada");
+        let estado = ativa.estado_como("encerrada");
         self.registrar(RegistroChamada {
             conversa: ativa.com.clone(),
             id: ativa.id.clone(),
@@ -785,15 +793,7 @@ impl Chamadas {
                 return;
             }
         }
-        let (c, i) = (conversa.clone(), id.clone());
-        match banco.ler(move |h| h.mensagem_por_id(&c, &i)).await {
-            Ok(mensagem) => self
-                .nucleo
-                .servico
-                .publicar(Evento::Mensagem(Box::new(mensagem))),
-            Err(erro) => log::warn!("erro ao ler a linha da chamada {id}: {erro}"),
-        }
-        self.nucleo.servico.publicar_conversa(&conversa);
+        self.nucleo.servico.publicar_mensagem(&conversa, &id).await;
     }
 
     /// A conversa de quem liga: o telefone, quando o `@lid` tem número conhecido.
@@ -801,6 +801,12 @@ impl Chamadas {
         let texto = de.to_string();
         if !de.is_lid() {
             return texto;
+        }
+        // Como a conversa direta do gravador: o par que o motor conhece, depois o banco.
+        if let Ok(Some(par)) = self.nucleo.servico.motor().par_lid(de).await
+            && par.telefone.server == Server::Pn
+        {
+            return par.telefone.to_non_ad().to_string();
         }
         let lid = texto.clone();
         let numero = self
@@ -882,8 +888,4 @@ impl Servidor {
             servidor
         }
     }
-}
-
-fn travar<T>(trava: &Mutex<T>) -> MutexGuard<'_, T> {
-    trava.lock().unwrap_or_else(PoisonError::into_inner)
 }

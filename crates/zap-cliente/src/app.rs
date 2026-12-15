@@ -1485,14 +1485,14 @@ impl Zap {
             }
             EventoCampo::Confirmar => {
                 if let Some(s) = self.sugestoes_mencao.atual().cloned() {
-                    self.completar_mencao(&s.nome, cx);
+                    self.completar_mencao(&s.texto, cx);
                 } else {
                     self.enviar_texto(window, cx);
                 }
             }
             EventoCampo::Tab => {
                 if let Some(s) = self.sugestoes_mencao.atual().cloned() {
-                    self.completar_mencao(&s.nome, cx);
+                    self.completar_mencao(&s.texto, cx);
                 }
             }
             EventoCampo::Cancelar => {

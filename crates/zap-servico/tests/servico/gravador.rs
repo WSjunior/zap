@@ -463,6 +463,51 @@ async fn recibo_do_grupo_so_fica_lida_quando_todos_leem() {
     assert_eq!(participantes, [MARCOS, ana], "o meu aparelho não é membro");
 }
 
+/// O mesmo membro pelo telefone e pelo `@lid` conta uma vez só.
+#[tokio::test]
+async fn recibo_do_grupo_pelo_lid_conta_o_membro_uma_vez() {
+    let ambiente = Ambiente::novo();
+    ambiente.motor.definir_proprio(EU);
+    ambiente
+        .historico
+        .salvar_grupo(&zap_historico::Grupo {
+            jid: GRUPO.to_owned(),
+            nome: "Futebol".to_owned(),
+            membros: 2,
+            ..zap_historico::Grupo::default()
+        })
+        .expect("grupo");
+    ambiente
+        .gravar(msg_grupo("A1", EU, true, 100, texto("oi")))
+        .await;
+    let estado =
+        || ambiente.linha("SELECT COALESCE(estado, '') FROM mensagens WHERE id = 'A1'")[0].clone();
+    let inicial = estado();
+    let marcos_pelo_lid = OrigemMensagem {
+        remetente_alt: Some(jid(MARCOS)),
+        ..no_grupo("222@lid", false)
+    };
+    for evento in [
+        recibo(no_grupo(MARCOS, false), TipoRecibo::Entregue, 110),
+        recibo(marcos_pelo_lid, TipoRecibo::Lida, 130),
+    ] {
+        ambiente.gravador.tratar(evento).await;
+    }
+
+    assert_eq!(estado(), inicial, "falta o outro membro");
+    let recibos = ambiente
+        .historico
+        .listar_recibos(GRUPO, "A1")
+        .expect("recibos");
+    assert_eq!(
+        recibos
+            .iter()
+            .map(|r| (r.participante.as_str(), r.estado.as_str()))
+            .collect::<Vec<_>>(),
+        [(MARCOS, "lida")]
+    );
+}
+
 /// Recibo de conversa direta não vai para a lista de recibos por participante.
 #[tokio::test]
 async fn recibo_de_conversa_direta_nao_vai_para_recibos() {

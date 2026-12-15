@@ -16,7 +16,7 @@
 //! `POST /agente/chamadas/transcricao {id, itens}` guarda a transcrição de uma chamada.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use axum::extract::State;
@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, mpsc};
 use tokio::time::{Instant, MissedTickBehavior};
 
-use zap_api::{EstadoChamada, Evento, ItemTranscricao};
+use zap_api::{EstadoChamada, ItemTranscricao};
 use zap_audio::Enquadrador;
 use zap_historico::{ErroHistorico, SituacaoChamada};
 use zap_motor_contrato::{
@@ -39,6 +39,7 @@ use zap_motor_contrato::{
 use super::{Agente, falhar, ler, ok, responder};
 use crate::chamadas::{Chamadas, Entrada, ErroChamada, Ligacao, PontaAudio, ResultadoLigacao};
 use crate::erro::ErroServico;
+use crate::gravador::travar;
 use crate::servico::Servico;
 use crate::servidor::Saida;
 use crate::servidor::pedido::Pedido;
@@ -394,14 +395,7 @@ impl PontaAudio for PonteChamadas {
         let Some(conexao) = conexao.as_mut() else {
             return;
         };
-        if !conexao
-            .chamada
-            .as_ref()
-            .is_some_and(|ch| ch.id.as_deref() == Some(id))
-        {
-            return;
-        }
-        let Some(chamada) = conexao.chamada.take() else {
+        let Some(chamada) = conexao.chamada.take_if(|ch| ch.id.as_deref() == Some(id)) else {
             return;
         };
         chamada.parar.notify_one();
@@ -425,7 +419,7 @@ impl PontaAudio for PonteChamadas {
 struct Bomba {
     /// Para o motor: um quadro a cada [`TIQUE`].
     microfone: async_channel::Sender<Vec<i16>>,
-    /// Do motor: pedaços de 320 amostras.
+    /// Do motor: pedaços de [`AMOSTRAS_POR_PEDACO`](zap_motor_contrato::AMOSTRAS_POR_PEDACO) amostras.
     alto_falante: async_channel::Receiver<Vec<i16>>,
     do_agente: Arc<Mutex<Enquadrador>>,
     anunciada: Arc<AtomicBool>,
@@ -599,15 +593,6 @@ pub(super) async fn transcricao(agente: Arc<Agente>, pedido: Pedido) -> Saida {
             outro => falhar(StatusCode::SERVICE_UNAVAILABLE, outro.to_string()),
         })?;
     // A janela aberta na conversa troca a linha pela que tem a transcrição.
-    match banco.ler(move |h| h.mensagem_por_id(&conversa, &id)).await {
-        Ok(mensagem) => agente
-            .servico
-            .publicar(Evento::Mensagem(Box::new(mensagem))),
-        Err(erro) => log::warn!("erro ao ler a linha da chamada com a transcrição: {erro}"),
-    }
+    agente.servico.publicar_mensagem(&conversa, &id).await;
     Ok(ok())
-}
-
-fn travar<T>(trava: &Mutex<T>) -> MutexGuard<'_, T> {
-    trava.lock().unwrap_or_else(PoisonError::into_inner)
 }
