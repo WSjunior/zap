@@ -18,7 +18,13 @@ WhatsApp no Linux, fora do navegador: um serviço que mantém a conta vinculada 
 
 ## Instalar
 
-Pelo pacote da [página de releases](https://github.com/WSjunior/zap/releases) (x86_64, glibc 2.39 ou mais nova), sem compilar: extraia o `.tar.gz` e, dentro da pasta, rode `make instalar`. As bibliotecas de execução são as mesmas listadas abaixo para os vídeos e o envio de voz.
+Pelo último [release](https://github.com/WSjunior/zap/releases), sem compilar (Linux x86_64, glibc 2.39 ou mais nova):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/WSjunior/zap/main/instalar.sh | bash
+```
+
+O [instalar.sh](instalar.sh) baixa o pacote, confere o checksum, faz o `make instalar` dele e liga o serviço e o ícone; rodar de novo atualiza. As bibliotecas de execução são as mesmas listadas abaixo para os vídeos e o envio de voz.
 
 Pelo código-fonte: precisa do Rust (a versão do `rust-toolchain.toml`), de um compilador C, do `make` e, para os vídeos, dos arquivos de desenvolvimento do `gstreamer` e do `gst-plugins-base`. Para tocar, também o `gst-plugins-good` e o `gst-libav`; para enviar voz e vídeo, o `ffmpeg`.
 

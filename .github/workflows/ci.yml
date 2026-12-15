@@ -24,6 +24,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Bibliotecas do sistema
         run: ./.github/dependencias.sh
+      - name: O que os testes de mídia rodam de verdade (ffmpeg e plugins do GStreamer)
+        run: |
+          sudo apt-get install -y -q --no-install-recommends ffmpeg \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
       - name: Rust do rust-toolchain.toml
         run: rustup toolchain install
       - uses: rui314/setup-mold@v1

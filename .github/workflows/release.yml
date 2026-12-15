@@ -37,8 +37,10 @@ jobs:
         run: cargo build --profile dist --locked -p zap -p zap-cliente
       - name: Pacote
         run: |
-          nome="zap-${GITHUB_REF_NAME}-x86_64-linux"
+          # Nome sem a versão: o instalar.sh baixa sempre releases/latest/download/<nome>.
+          nome="zap-x86_64-linux"
           mkdir -p "$nome/bin"
+          echo "$GITHUB_REF_NAME" > "$nome/VERSAO"
           cp target/dist/zap target/dist/zap-cliente "$nome/bin/"
           cp -r systemd desktop "$nome/"
           cp crates/zap-tray/icones/base.png "$nome/icone.png"
