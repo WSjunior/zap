@@ -271,8 +271,8 @@ impl Zap {
             .py(px(6.))
             .flex()
             .flex_col()
-            .children(sugestoes.into_iter().enumerate().map(|(i, (nome, jid))| {
-                let numero = jid.split('@').next().unwrap_or_default().to_owned();
+            .children(sugestoes.itens.into_iter().enumerate().map(|(i, s)| {
+                let nome = s.nome;
                 div()
                     .id(("mencao", i))
                     .px(px(16.))
@@ -281,18 +281,20 @@ impl Zap {
                     .items_center()
                     .gap(px(12.))
                     .cursor_pointer()
-                    .when(i == 0, |d| d.bg(t.fundo_menu_hover))
+                    .when(i == sugestoes.escolhida, |d| d.bg(t.fundo_menu_hover))
                     .hover(|d| d.bg(t.fundo_menu_hover))
                     .child(crate::ui::comum::avatar(&nome, None, px(32.), false, &t))
                     .child(div().flex_1().child(nome.clone()))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(t.texto_secundario)
-                            .child(format!("+{numero}")),
-                    )
+                    .when_some(s.telefone, |d, telefone| {
+                        d.child(
+                            div()
+                                .text_size(px(13.))
+                                .text_color(t.texto_secundario)
+                                .child(telefone),
+                        )
+                    })
                     .on_click(cx.listener(move |z, _, w, cx| {
-                        z.completar_mencao(&nome, &jid, cx);
+                        z.completar_mencao(&nome, cx);
                         crate::ui::campo::focar(&z.compositor, w, cx);
                     }))
             }))

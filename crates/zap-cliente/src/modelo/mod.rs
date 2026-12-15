@@ -18,6 +18,7 @@ pub(crate) mod grupo;
 pub(crate) mod interacao;
 pub(crate) mod link;
 pub(crate) mod lista;
+pub(crate) mod mencao;
 pub(crate) mod mensagens;
 pub(crate) mod onda;
 pub(crate) mod quadro;

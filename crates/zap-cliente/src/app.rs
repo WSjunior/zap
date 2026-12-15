@@ -455,7 +455,7 @@ pub(crate) struct Zap {
     pub emoji_rolagem: gpui::UniformListScrollHandle,
     pub anexos: bool,
     pub selecao: Option<HashSet<String>>,
-    pub sugestoes_mencao: Vec<(String, String)>,
+    pub sugestoes_mencao: crate::modelo::mencao::Sugestoes,
     pub aviso: Option<(String, Instant)>,
     pub imagens: HashMap<String, Option<Arc<Image>>>,
     pub favoritas: Vec<Mensagem>,
@@ -599,7 +599,7 @@ impl Zap {
             emoji_rolagem: gpui::UniformListScrollHandle::new(),
             anexos: false,
             selecao: None,
-            sugestoes_mencao: Vec::new(),
+            sugestoes_mencao: crate::modelo::mencao::Sugestoes::default(),
             aviso: None,
             imagens: HashMap::new(),
             favoritas: Vec::new(),
@@ -1484,21 +1484,21 @@ impl Zap {
                 cx.notify();
             }
             EventoCampo::Confirmar => {
-                if let Some((nome, jid)) = self.sugestoes_mencao.first().cloned() {
-                    self.completar_mencao(&nome, &jid, cx);
+                if let Some(s) = self.sugestoes_mencao.atual().cloned() {
+                    self.completar_mencao(&s.nome, cx);
                 } else {
                     self.enviar_texto(window, cx);
                 }
             }
             EventoCampo::Tab => {
-                if let Some((nome, jid)) = self.sugestoes_mencao.first().cloned() {
-                    self.completar_mencao(&nome, &jid, cx);
+                if let Some(s) = self.sugestoes_mencao.atual().cloned() {
+                    self.completar_mencao(&s.nome, cx);
                 }
             }
             EventoCampo::Cancelar => {
                 if self.fechar_sobreposicao() {
                 } else if !self.sugestoes_mencao.is_empty() {
-                    self.sugestoes_mencao.clear();
+                    self.fechar_sugestoes(cx);
                 } else if self.resposta.is_some() {
                     self.resposta = None;
                 } else if self.emoji || self.anexos {
@@ -1510,9 +1510,16 @@ impl Zap {
                 cx.notify();
             }
             EventoCampo::CimaNoInicio => {
-                if self.compositor.read(cx).texto().is_empty() {
+                if !self.sugestoes_mencao.is_empty() {
+                    self.sugestoes_mencao.subir();
+                    cx.notify();
+                } else if self.compositor.read(cx).texto().is_empty() {
                     self.editar_ultima(window, cx);
                 }
+            }
+            EventoCampo::BaixoNoFim if !self.sugestoes_mencao.is_empty() => {
+                self.sugestoes_mencao.descer();
+                cx.notify();
             }
             EventoCampo::ColarImagem(img) => {
                 let (mime, ext) = match img.format {
@@ -1584,50 +1591,45 @@ impl Zap {
         .detach();
     }
 
-    /// Sugestões de menção quando o texto antes do cursor termina em `@termo` (grupos).
+    /// Sugestões de menção quando o texto antes do cursor termina em `@termo` (grupos); com elas
+    /// abertas, as setas do campo escolhem a sugestão.
     fn atualizar_mencoes(&mut self, cx: &mut Context<Self>) {
-        self.sugestoes_mencao.clear();
-        let Some(grupo) = self.aberta.as_ref().and_then(|a| a.grupo.as_ref()) else {
-            return;
-        };
         let campo = self.compositor.read(cx);
         let antes = &campo.texto()[..campo.edicao.cursor()];
-        let Some(at) = antes.rfind('@') else {
-            return;
-        };
-        let termo = &antes[at + 1..];
-        if termo.contains(char::is_whitespace)
-            || antes[..at]
-                .chars()
-                .next_back()
-                .is_some_and(char::is_alphanumeric)
-        {
-            return;
-        }
-        let t = crate::modelo::lista::normalizar(termo);
-        self.sugestoes_mencao = grupo
-            .participantes
-            .iter()
-            .filter(|p| !p.eu)
-            .filter(|p| {
-                crate::modelo::lista::normalizar(&p.nome).contains(&t) || p.telefone.contains(&t)
-            })
-            .take(8)
-            .map(|p| (p.nome.clone(), p.jid.clone()))
-            .collect();
+        self.sugestoes_mencao = self
+            .aberta
+            .as_ref()
+            .and_then(|a| a.grupo.as_ref())
+            .map(|g| crate::modelo::mencao::Sugestoes::para(antes, &g.participantes))
+            .unwrap_or_default();
+        self.ligar_setas_das_sugestoes(cx);
     }
 
-    pub(crate) fn completar_mencao(&mut self, nome: &str, jid: &str, cx: &mut Context<Self>) {
-        let numero = jid.split('@').next().unwrap_or_default().to_owned();
-        let _ = nome;
+    fn ligar_setas_das_sugestoes(&mut self, cx: &mut Context<Self>) {
+        let abertas = !self.sugestoes_mencao.is_empty();
+        self.compositor
+            .update(cx, |c, _| c.setas_para_fora = abertas);
+    }
+
+    /// Troca o `@termo` antes do cursor por `@Nome `; o envio troca o nome pelo JID.
+    pub(crate) fn completar_mencao(&mut self, nome: &str, cx: &mut Context<Self>) {
         self.compositor.update(cx, |c, cx| {
             let cursor = c.edicao.cursor();
             if let Some(at) = c.texto()[..cursor].rfind('@') {
-                c.substituir(at..cursor, &format!("@{numero} "), cx);
+                c.substituir(
+                    at..cursor,
+                    &crate::modelo::mencao::texto_completado(nome),
+                    cx,
+                );
             }
         });
-        self.sugestoes_mencao.clear();
+        self.fechar_sugestoes(cx);
         cx.notify();
+    }
+
+    pub(crate) fn fechar_sugestoes(&mut self, cx: &mut Context<Self>) {
+        self.sugestoes_mencao = crate::modelo::mencao::Sugestoes::default();
+        self.ligar_setas_das_sugestoes(cx);
     }
 
     pub(crate) fn enviar_texto(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1639,25 +1641,10 @@ impl Zap {
             return;
         };
         let cita = self.resposta.take().map(|m| m.id).unwrap_or_default();
-        let mencoes: Vec<String> = texto
-            .split('@')
-            .skip(1)
-            .filter_map(|p| {
-                let n: String = p.chars().take_while(char::is_ascii_digit).collect();
-                (n.len() >= 5).then_some(n)
-            })
-            .filter_map(|n| {
-                self.aberta
-                    .as_ref()
-                    .and_then(|a| a.grupo.as_ref())
-                    .and_then(|g| {
-                        g.participantes
-                            .iter()
-                            .find(|p| p.jid.starts_with(&format!("{n}@")))
-                    })
-                    .map(|p| p.jid.clone())
-            })
-            .collect();
+        let (texto, mencoes) = match self.aberta.as_ref().and_then(|a| a.grupo.as_ref()) {
+            Some(g) => crate::modelo::mencao::para_envio(&texto, &g.participantes),
+            None => (texto, Vec::new()),
+        };
         self.compositor.update(cx, |c, cx| c.limpar(cx));
         self.rascunhos.remove(&jid);
         self.ultimo_digitando = None;

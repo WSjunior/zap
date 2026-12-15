@@ -136,6 +136,9 @@ pub(crate) struct CampoTexto {
     pub cor_placeholder: Hsla,
     pub cor_cursor: Hsla,
     pub cor_selecao: Hsla,
+    /// As setas para cima e para baixo vão a quem usa o campo (lista de sugestões aberta), em vez
+    /// de andar entre as linhas.
+    pub setas_para_fora: bool,
     realcar: Option<Box<Realcador>>,
     linhas: Vec<(usize, WrappedLine)>,
     limites: Option<Bounds<Pixels>>,
@@ -168,6 +171,7 @@ impl CampoTexto {
             cor_placeholder: gpui::hsla(0., 0., 0.5, 1.),
             cor_cursor: gpui::hsla(0.4, 0.7, 0.45, 1.),
             cor_selecao: COR_SELECAO,
+            setas_para_fora: false,
             realcar: None,
             linhas: Vec::new(),
             limites: None,
@@ -390,6 +394,14 @@ impl CampoTexto {
     }
 
     fn vertical(&mut self, delta: f32, estender: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.setas_para_fora && !estender {
+            cx.emit(if delta < 0. {
+                EventoCampo::CimaNoInicio
+            } else {
+                EventoCampo::BaixoNoFim
+            });
+            return;
+        }
         let cursor = self.edicao.cursor();
         let Some(pos) = self.posicao(cursor) else {
             return;
