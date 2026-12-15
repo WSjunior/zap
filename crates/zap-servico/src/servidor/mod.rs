@@ -54,6 +54,7 @@ use zap_regras::contas;
 use crate::acoes::{Acoes, PerfilAgentes};
 use crate::agenda::Agendador;
 use crate::automacao::AutomacaoConversas;
+use crate::chamadas::Chamadas;
 use crate::conexao::Conexao;
 use crate::fotos::Fotos;
 use crate::midia::Midias;
@@ -106,6 +107,8 @@ pub struct Api {
     abas: Abas,
     /// O celular ainda manda o histórico da conta recém-conectada.
     recebendo: Arc<AtomicBool>,
+    /// As chamadas da conta, para o `GET /status`.
+    chamadas: Option<Chamadas>,
 }
 
 /// O roteador da API: as rotas da 5.4 e as tabelas acrescentadas pelas tarefas seguintes.
@@ -181,6 +184,7 @@ impl Api {
             foco,
             abas,
             recebendo: Arc::default(),
+            chamadas: None,
         }
     }
 
@@ -196,6 +200,13 @@ impl Api {
     #[must_use]
     pub fn com_agenda(mut self, agenda: Agendador) -> Self {
         self.agenda = Some(agenda);
+        self
+    }
+
+    /// Mostra a chamada em andamento no `GET /status`.
+    #[must_use]
+    pub fn com_chamadas(mut self, chamadas: Chamadas) -> Self {
+        self.chamadas = Some(chamadas);
         self
     }
 

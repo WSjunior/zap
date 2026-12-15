@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::chamadas::EstadoChamada;
+
 /// `GET /api/estado`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -67,6 +69,9 @@ pub struct StatusConexao {
     pub jid: String,
     /// O `@lid` da conta, vazio enquanto não se sabe.
     pub lid: String,
+    /// A chamada em andamento, quando há.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chamada: Option<EstadoChamada>,
 }
 
 /// `{ligado}`: resposta de `GET` e `POST /anonimo` do socket, corpo de `POST /api/anonimo`

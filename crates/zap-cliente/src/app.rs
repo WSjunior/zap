@@ -868,7 +868,7 @@ impl Zap {
             }
             // Na conta recém-conectada, cada lote do histórico traz conversas novas.
             Evento::Automacao if self.estado.recebendo => self.carregar_conversas(cx),
-            Evento::Automacao | Evento::Politica | Evento::Foco(_) => {}
+            Evento::Automacao | Evento::Politica | Evento::Foco(_) | Evento::Chamada(_) => {}
         }
         cx.notify();
     }

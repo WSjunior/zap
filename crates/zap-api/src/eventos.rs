@@ -7,6 +7,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::acoes::Foco;
+use crate::chamadas::EstadoChamada;
 use crate::comum::SoJid;
 use crate::conta::{EstadoPareamento, ModoAnonimo};
 use crate::mensagens::MensagemUI;
@@ -25,6 +26,7 @@ pub mod nome_evento {
     pub const ABRIR: &str = "abrir";
     pub const FOCO: &str = "foco";
     pub const PAREAMENTO: &str = "pareamento";
+    pub const CHAMADA: &str = "chamada";
 }
 
 /// Evento publicado pelo serviço, com o payload já tipado.
@@ -51,6 +53,8 @@ pub enum Evento {
     Foco(Foco),
     /// Andamento da conexão da conta sem sessão (QR code, código, confirmação).
     Pareamento(EstadoPareamento),
+    /// A chamada da conta mudou de estado.
+    Chamada(EstadoChamada),
 }
 
 /// Payload do evento `recibo`: estado novo das mensagens `ids` da conversa.
@@ -107,6 +111,7 @@ impl Evento {
             nome_evento::ABRIR => Self::Abrir(payload(dados)?),
             nome_evento::FOCO => Self::Foco(payload(dados)?),
             nome_evento::PAREAMENTO => Self::Pareamento(payload(dados)?),
+            nome_evento::CHAMADA => Self::Chamada(payload(dados)?),
             _ => return Err(ErroEvento::Desconhecido(nome.to_owned())),
         };
         Ok(evento)
@@ -127,6 +132,7 @@ impl Evento {
             Self::Abrir(_) => nome_evento::ABRIR,
             Self::Foco(_) => nome_evento::FOCO,
             Self::Pareamento(_) => nome_evento::PAREAMENTO,
+            Self::Chamada(_) => nome_evento::CHAMADA,
         }
     }
 
@@ -146,6 +152,7 @@ impl Evento {
             Self::Anonimo(a) => serde_json::to_string(a),
             Self::Foco(f) => serde_json::to_string(f),
             Self::Pareamento(p) => serde_json::to_string(p),
+            Self::Chamada(c) => serde_json::to_string(c),
         }
     }
 }

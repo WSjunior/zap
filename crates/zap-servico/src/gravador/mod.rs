@@ -21,7 +21,7 @@ mod lid;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use thiserror::Error;
@@ -38,6 +38,7 @@ use zap_motor_contrato::{
     async_trait,
 };
 
+use crate::chamadas::Chamadas;
 use crate::erro::ErroServico;
 use crate::servico::Servico;
 
@@ -176,6 +177,8 @@ struct Nucleo {
     tarefas: Mutex<Vec<JoinHandle<()>>>,
     fila: mpsc::UnboundedSender<EventoMotor>,
     consumidor: tokio::sync::Mutex<mpsc::UnboundedReceiver<EventoMotor>>,
+    /// Para onde vão os eventos de chamada; sem elas, são descartados.
+    chamadas: OnceLock<Chamadas>,
 }
 
 impl Lotes {
@@ -207,7 +210,15 @@ impl Gravador {
                 tarefas: Mutex::default(),
                 fila,
                 consumidor: tokio::sync::Mutex::new(consumidor),
+                chamadas: OnceLock::new(),
             }),
+        }
+    }
+
+    /// Passa os eventos de chamada às `chamadas` da conta. Só a primeira ligação vale.
+    pub fn ligar_chamadas(&self, chamadas: Chamadas) {
+        if self.nucleo.chamadas.set(chamadas).is_err() {
+            log::warn!("as chamadas do gravador já estavam ligadas");
         }
     }
 
@@ -262,6 +273,11 @@ impl Gravador {
             EventoMotor::ClienteDesatualizado => log::error!(
                 "versão do motor recusada pelo WhatsApp; atualize a dependência e recompile"
             ),
+            EventoMotor::ChamadaRecebida(_) | EventoMotor::ChamadaEncerrada { .. } => {
+                if let Some(chamadas) = self.nucleo.chamadas.get() {
+                    chamadas.receber(evento).await;
+                }
+            }
             EventoMotor::SincronizacaoAppStateFalhou {
                 relatorio,
                 conectado,

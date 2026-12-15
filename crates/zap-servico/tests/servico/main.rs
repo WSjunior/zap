@@ -7,6 +7,7 @@ mod agente;
 mod apoio;
 mod automacao;
 mod captura;
+mod chamadas;
 mod estado;
 mod fotos;
 mod gravador;

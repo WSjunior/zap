@@ -123,6 +123,20 @@ Só no socket de uma conta de agente (marcada no `conta.toml` dela), na ordem da
 | `GET /conta` | `conta::consultar` |
 | `POST /conta` | `conta::gravar` |
 
+## Rotas das chamadas
+
+Em toda conta conectada, nas tabelas `ROTAS_CHAMADAS` e `ROTA_LIGAR`; o `/chamadas/ligar` só nas
+contas de pessoa (a de agente liga pelo `/agente/ligar`). O tratador fica em
+`crates/zap-servico/src/chamadas/rotas.rs`.
+
+| Rota | Tratador |
+|---|---|
+| `POST /chamadas/atender` | `rotas::atender` |
+| `POST /chamadas/recusar` | `rotas::recusar` |
+| `POST /chamadas/desligar` | `rotas::desligar` |
+| `POST /chamadas/mudo` | `rotas::mudo` |
+| `POST /chamadas/ligar` | `rotas::ligar` |
+
 ## Comportamentos do socket e da ponte
 
 | Item | Testes |
@@ -153,6 +167,7 @@ A serialização fica no `zap-api` e a publicação no `zap-servico`.
 | `anonimo` | `eventos_anonimo` (zap-api/tests/serializacao/eventos.rs); `modo_anonimo_nao_fica_online` (zap-servico/tests/servico/acoes/conversa.rs) |
 | `abrir` | `eventos_abrir` (zap-api/tests/serializacao/eventos.rs); `sse_eventos_e_abrir` (zap-servico/tests/servico/sse.rs) |
 | `foco` | `eventos_foco` (zap-api/tests/serializacao/eventos.rs); `foco_aplica_o_ultimo_valor_em_ordem` (zap-servico/src/servidor/foco.rs) |
+| `chamada` | `eventos_chamada` (zap-api/tests/serializacao/eventos.rs); `estado_chamada_atendida_encerra_com_a_duracao_desde_a_conexao` (zap-servico/tests/servico/chamadas.rs) |
 | `pareamento` | `mudanca_chega_a_quem_escuta_e_encerrar_fecha_o_fluxo` (zap-servico/src/servidor/rotas/conexao.rs) |
 | nome desconhecido | `eventos_nome_desconhecido_e_recusado` (zap-api/tests/serializacao/eventos.rs) |
 | transporte: `: conectado`, `: ping` a cada 25 s, fila de 256 por assinante, cabeçalhos | `sse_ida_e_volta` (zap-servico/tests/servico/sse.rs); `sse_ping_a_cada_25_segundos` (zap-servico/tests/servico/sse.rs); `sse_assinante_lento_e_desligado` (zap-servico/tests/servico/sse.rs); `assinante_lento_e_descartado_sem_bloquear` (zap-servico/src/eventos.rs) |

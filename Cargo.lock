@@ -9332,6 +9332,7 @@ dependencies = [
 name = "zap-servico"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "axum",
  "base64 0.23.1",
  "futures-util",

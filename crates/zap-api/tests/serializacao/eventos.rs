@@ -74,6 +74,11 @@ fn eventos_foco() {
 }
 
 #[test]
+fn eventos_chamada() {
+    evento_ida_e_volta(nome_evento::CHAMADA, "sse-chamada.json");
+}
+
+#[test]
 fn eventos_nome_desconhecido_e_recusado() {
     assert!(Evento::ler("reconectou", "{}").is_err());
 }

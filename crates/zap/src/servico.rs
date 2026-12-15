@@ -22,10 +22,10 @@ use zap_motor::{ErroInicio, apagar_sessao};
 use zap_motor_contrato::async_trait;
 use zap_regras::contas;
 use zap_servico::{
-    Acoes, Agendador, Agente, Api, AutomacaoConversas, Conexao, Configuracao, Conta,
+    Acoes, Agendador, Agente, Api, AutomacaoConversas, Chamadas, Conexao, Configuracao, Conta,
     ContasDeAgente, Encerramento, EnvioAgendado, ErroAcao, Escuta, ExtensaoAcoes, ExtensaoAgente,
     ExtensaoGravacao, FontePolitica, Fotos, Gravador, Midias, Papel, PerfilAgentes, Publicador,
-    RelogioSistema, Servico, Servidor, Trava, travar_instancia,
+    RelogioSistema, SemAudio, Servico, Servidor, Trava, travar_instancia,
 };
 use zap_sock::{Cliente, ErroSock, LeituraConta};
 
@@ -376,6 +376,8 @@ async fn montar(
         acoes_gravadas
     };
     let gravador = Gravador::novo(servico.clone(), extensao);
+    let chamadas = Chamadas::nova(servico.clone(), Arc::new(SemAudio));
+    gravador.ligar_chamadas(chamadas.clone());
     ponte.ligar(gravador.clone());
     tarefas.spawn({
         let gravador = gravador.clone();
@@ -408,11 +410,14 @@ async fn montar(
         conta.clone(),
         opcoes.raiz.clone(),
     )
-    .com_historico_chegando(recebendo);
+    .com_historico_chegando(recebendo)
+    .com_chamadas(chamadas.clone());
     let servidor = if agente {
         let perfil = PerfilAgentes::novo(servico.clone(), pasta.join("perfil-backups"));
         let ponte = Agente::novo(servico, acoes, midias, opcoes.raiz.clone(), conta.nome());
-        Servidor::novo(api.com_perfil(perfil)).com_agente(ponte)
+        Servidor::novo(api.com_perfil(perfil))
+            .com_agente(ponte)
+            .com_chamadas(chamadas, false)
     } else {
         let mut agenda = Agendador::novo(servico, Arc::new(acoes));
         if conta.papel() == Papel::Principal {
@@ -425,7 +430,7 @@ async fn montar(
             let agenda = agenda.clone();
             async move { agenda.executar().await }
         });
-        Servidor::novo(api.com_agenda(agenda))
+        Servidor::novo(api.com_agenda(agenda)).com_chamadas(chamadas, true)
     };
     Ok(Montagem { servidor, gravador })
 }

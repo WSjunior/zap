@@ -20,6 +20,7 @@
 //! | Mídia, fotos e reenvio de mídia | `midia` | 5.3 |
 //! | Servidor HTTP e SSE no socket da conta | [`Servidor`] (`servidor`) | 5.4, assinando o [`Publicador`] |
 //! | Ponte de agente (fila, aprovações, menções) | [`Agente`] (`agente`) | pela [`ExtensaoGravacao`] na gravação |
+//! | Ligações de voz (estado, prazos, registro) | [`Chamadas`] (`chamadas`) | pelo [`Gravador`], com o áudio da [`PontaAudio`] |
 //!
 //! O que a gravação dispara fora do histórico entra pela [`ExtensaoGravacao`]: antes de gravar
 //! (escolha de aprovação, citação de lista de aprovação) e depois do commit de cada mensagem
@@ -32,6 +33,7 @@ mod agente;
 mod arquivo;
 mod automacao;
 mod banco;
+mod chamadas;
 mod conexao;
 mod configuracao;
 mod envio_unico;
@@ -51,6 +53,10 @@ pub use acoes::{
 pub use agenda::{Agendador, ContasDeAgente, EnvioAgendado};
 pub use agente::{Agente, ExtensaoAgente, FontePolitica};
 pub use automacao::{AutomacaoConversas, INTERVALO_AUTOMACAO};
+pub use chamadas::{
+    Chamadas, Entrada, ErroChamada, Ligacao, PRAZO_ATENDER, PRAZO_TOQUE, PontaAudio,
+    ResultadoLigacao, SemAudio,
+};
 pub use conexao::{Conexao, PedidoConexao};
 pub use configuracao::{Configuracao, ErroConfiguracao};
 pub use erro::ErroServico;

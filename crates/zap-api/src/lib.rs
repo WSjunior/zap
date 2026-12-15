@@ -19,6 +19,7 @@ mod acoes;
 mod agenda;
 mod agente;
 mod automacao;
+mod chamadas;
 mod comum;
 mod conta;
 mod conversas;
@@ -40,6 +41,7 @@ pub use agente::{
     CorpoEnviarAgente, CorpoIniciar, EntradaAgente, EscolhaAprovacao, HistoricoMensagens,
 };
 pub use automacao::{Automacao, EstadoAgente, EstadoAutomacao, OcorrenciaAgente};
+pub use chamadas::{CorpoChamada, CorpoLigar, CorpoMudo, EstadoChamada};
 pub use comum::{CorpoConversa, Erro, RespostaOk, SoJid};
 pub use conta::{
     Armazenamento, CodigoPareamento, CorpoTelefone, DefinirAnonimo, EstadoConexao,

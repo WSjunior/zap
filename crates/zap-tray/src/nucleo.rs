@@ -249,7 +249,8 @@ impl Nucleo {
             | Evento::Automacao
             | Evento::Politica
             | Evento::Abrir(_)
-            | Evento::Pareamento(_) => {}
+            | Evento::Pareamento(_)
+            | Evento::Chamada(_) => {}
         }
     }
 

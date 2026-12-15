@@ -16,6 +16,7 @@ use zap_api::{
 
 use super::Saida;
 use crate::acoes::{ErroAcao, tipo_midia};
+use crate::chamadas::Chamadas;
 use crate::envio_unico;
 use crate::servidor::erros::{self, falhar_socket, json_socket};
 use crate::servidor::pedido::{LIMITE_ENVIO, LIMITE_JSON, Pedido, ler_json};
@@ -147,6 +148,7 @@ pub(super) async fn status(api: Arc<Api>, _pedido: Pedido) -> Saida {
             sincronizado: api.acoes.sincronizada().await,
             jid: texto(motor.eu()),
             lid: texto(motor.meu_lid()),
+            chamada: api.chamadas.as_ref().and_then(Chamadas::estado),
         },
     ))
 }

@@ -37,6 +37,8 @@ zap-regras.workspace = true
 zap-sock.workspace = true
 
 [dev-dependencies]
+# Os canais de áudio da ponta falsa das chamadas.
+async-channel.workspace = true
 http-body-util.workspace = true
 # SQL direto no histórico por outra conexão (falha injetada nos testes do gravador).
 rusqlite.workspace = true

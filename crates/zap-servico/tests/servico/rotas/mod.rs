@@ -23,8 +23,8 @@ use tower::ServiceExt as _;
 use zap_motor_contrato::async_trait;
 use zap_regras::contas;
 use zap_servico::{
-    Api, AutomacaoConversas, BaixadorFoto, Conta, ErroBaixarFoto, ErroPreparo, Fotos, Midias,
-    PreparadorFoto, Servidor,
+    Api, AutomacaoConversas, BaixadorFoto, Chamadas, Conta, ErroBaixarFoto, ErroPreparo, Fotos,
+    Midias, PreparadorFoto, Servidor,
 };
 
 use crate::acoes::AmbienteAcoes;
@@ -109,6 +109,15 @@ impl AmbienteRotas {
             roteador: servidor.roteador(),
             servidor: Some(servidor),
         }
+    }
+
+    /// Acrescenta as rotas `/chamadas/*` sobre as `chamadas` (com o `/chamadas/ligar` quando
+    /// `ligar`).
+    pub(crate) fn com_chamadas(mut self, chamadas: Chamadas, ligar: bool) -> Self {
+        let servidor = self.servidor().com_chamadas(chamadas, ligar);
+        self.roteador = servidor.roteador();
+        self.servidor = Some(servidor);
+        self
     }
 
     /// O servidor, para atender num socket de verdade (uma vez só).
