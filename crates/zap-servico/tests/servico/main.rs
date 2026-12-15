@@ -14,6 +14,7 @@ mod gravador;
 mod gravador_lid;
 mod historico_sync;
 mod midia;
+mod ponte_chamada;
 mod rotas;
 mod socket;
 mod sse;

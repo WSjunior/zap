@@ -21,13 +21,14 @@ use axum::body::Body;
 use axum::http::Request;
 use http_body_util::BodyExt as _;
 use tempfile::TempDir;
+use tokio::task::JoinHandle;
 use tower::ServiceExt as _;
 
 use zap_regras::agente::Politica;
 use zap_regras::contas;
 use zap_servico::{
-    Agente, Api, AutomacaoConversas, Conta, ExtensaoAcoes, ExtensaoAgente, FontePolitica, Fotos,
-    Papel, Servidor,
+    Agente, Api, AutomacaoConversas, Chamadas, Conta, ExtensaoAcoes, ExtensaoAgente, FontePolitica,
+    Fotos, Papel, PonteChamadas, Servidor,
 };
 
 use crate::acoes::AmbienteAcoes;
@@ -63,7 +64,7 @@ impl AmbienteAgente {
                 ))
             },
         );
-        let roteador = roteador(&base, &raiz, &Self::conta());
+        let roteador = servidor(&base, &raiz, &Self::conta(), None).roteador();
         Self {
             base,
             roteador,
@@ -79,7 +80,20 @@ impl AmbienteAgente {
     /// Troca as rotas pelas da `conta` sobre o mesmo banco: a principal e a comum não têm as
     /// rotas da ponte.
     pub(crate) fn remontar(&mut self, conta: &Conta) {
-        self.roteador = roteador(&self.base, &self.raiz, conta);
+        self.roteador = servidor(&self.base, &self.raiz, conta, None).roteador();
+    }
+
+    /// O servidor da conta de agente com as `chamadas` ligadas pela `ponte` de áudio; o
+    /// roteador em memória passa a ser o dele.
+    pub(crate) fn com_chamadas(&mut self, chamadas: Chamadas, ponte: PonteChamadas) -> Servidor {
+        let servidor = servidor(
+            &self.base,
+            &self.raiz,
+            &Self::conta(),
+            Some((chamadas, ponte)),
+        );
+        self.roteador = servidor.roteador();
+        servidor
     }
 
     /// Regrava o `conta.toml` com o dono, os `autorizados` e o grupo dos testes.
@@ -140,25 +154,20 @@ impl AmbienteAgente {
         self.pedir(pedido).await
     }
 
+    /// `POST` numa tarefa própria, para o teste seguir enquanto a rota espera.
+    pub(crate) fn post_solto(&self, caminho: &str, corpo: &str) -> JoinHandle<Resposta> {
+        let roteador = self.roteador.clone();
+        let pedido = pedido(
+            "POST",
+            caminho,
+            "application/json",
+            corpo.as_bytes().to_vec(),
+        );
+        tokio::spawn(pedir_a(roteador, pedido))
+    }
+
     pub(crate) async fn pedir(&self, pedido: Request<Body>) -> Resposta {
-        let resposta = self
-            .roteador
-            .clone()
-            .oneshot(pedido)
-            .await
-            .expect("o roteador não falha");
-        let (partes, corpo) = resposta.into_parts();
-        let corpo = corpo
-            .collect()
-            .await
-            .expect("corpo da resposta")
-            .to_bytes()
-            .to_vec();
-        Resposta {
-            status: partes.status.as_u16(),
-            cabecalhos: partes.headers,
-            corpo,
-        }
+        pedir_a(self.roteador.clone(), pedido).await
     }
 
     /// Quantas vezes o motor enviou.
@@ -167,13 +176,39 @@ impl AmbienteAgente {
     }
 }
 
+/// O `pedido` ao `roteador`, com o corpo da resposta já lido.
+async fn pedir_a(roteador: Router, pedido: Request<Body>) -> Resposta {
+    let resposta = roteador
+        .oneshot(pedido)
+        .await
+        .expect("o roteador não falha");
+    let (partes, corpo) = resposta.into_parts();
+    let corpo = corpo
+        .collect()
+        .await
+        .expect("corpo da resposta")
+        .to_bytes()
+        .to_vec();
+    Resposta {
+        status: partes.status.as_u16(),
+        cabecalhos: partes.headers,
+        corpo,
+    }
+}
+
 /// O `conta.toml` da conta de agente.
 fn arquivo_da_conta(raiz: &TempDir) -> PathBuf {
     zap_sock::arquivo_da_conta(raiz.path(), CONTA_AGENTE).expect("caminho do conta.toml")
 }
 
-/// O roteador da API da `conta` sobre o ambiente, com as rotas da ponte só na conta de agente.
-fn roteador(base: &AmbienteAcoes, raiz: &TempDir, conta: &Conta) -> Router {
+/// O servidor da API da `conta` sobre o ambiente, com as rotas da ponte só na conta de agente
+/// (e as chamadas, quando vierem).
+fn servidor(
+    base: &AmbienteAcoes,
+    raiz: &TempDir,
+    conta: &Conta,
+    chamadas: Option<(Chamadas, PonteChamadas)>,
+) -> Servidor {
     let pasta = contas::pasta(raiz.path(), conta.nome()).expect("pasta da conta");
     let servico = base.servico.clone();
     let fotos = Fotos::com(
@@ -194,14 +229,17 @@ fn roteador(base: &AmbienteAcoes, raiz: &TempDir, conta: &Conta) -> Router {
     );
     let servidor = Servidor::novo(api);
     if conta.papel() != Papel::Agente {
-        return servidor.roteador();
+        return servidor;
     }
-    let agente = Agente::novo(
+    let mut agente = Agente::novo(
         servico,
         base.acoes.clone(),
         base.midias.clone(),
         raiz.path().to_path_buf(),
         conta.nome(),
     );
-    servidor.com_agente(agente).roteador()
+    if let Some((chamadas, ponte)) = chamadas {
+        agente = agente.com_chamadas(chamadas, ponte);
+    }
+    servidor.com_agente(agente)
 }

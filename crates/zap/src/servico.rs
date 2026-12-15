@@ -25,7 +25,7 @@ use zap_servico::{
     Acoes, Agendador, Agente, Api, AutomacaoConversas, Chamadas, Conexao, Configuracao, Conta,
     ContasDeAgente, Encerramento, EnvioAgendado, ErroAcao, Escuta, ExtensaoAcoes, ExtensaoAgente,
     ExtensaoGravacao, FontePolitica, Fotos, Gravador, Midias, Papel, PerfilAgentes, PontaAudio,
-    Publicador, RelogioSistema, SemAudio, Servico, Servidor, Trava, travar_instancia,
+    PonteChamadas, Publicador, RelogioSistema, Servico, Servidor, Trava, travar_instancia,
 };
 use zap_sock::{Cliente, ErroSock, LeituraConta};
 
@@ -378,10 +378,10 @@ async fn montar(
     };
     let gravador = Gravador::novo(servico.clone(), extensao);
     // A conta de agente fala pela ponte com o agente; a de pessoa, pela placa de som.
-    let ponta: Arc<dyn PontaAudio> = if agente {
-        Arc::new(SemAudio)
-    } else {
-        Arc::new(AudioDoSistema::default())
+    let ponte_audio = agente.then(|| PonteChamadas::nova(servico.clone()));
+    let ponta: Arc<dyn PontaAudio> = match &ponte_audio {
+        Some(ponte_audio) => Arc::new(ponte_audio.clone()),
+        None => Arc::new(AudioDoSistema::default()),
     };
     let chamadas = Chamadas::nova(servico.clone(), ponta);
     gravador.ligar_chamadas(chamadas.clone());
@@ -421,9 +421,12 @@ async fn montar(
     .com_chamadas(chamadas.clone());
     let servidor = if agente {
         let perfil = PerfilAgentes::novo(servico.clone(), pasta.join("perfil-backups"));
-        let ponte = Agente::novo(servico, acoes, midias, opcoes.raiz.clone(), conta.nome());
+        let mut rotas = Agente::novo(servico, acoes, midias, opcoes.raiz.clone(), conta.nome());
+        if let Some(ponte_audio) = ponte_audio {
+            rotas = rotas.com_chamadas(chamadas.clone(), ponte_audio);
+        }
         Servidor::novo(api.com_perfil(perfil))
-            .com_agente(ponte)
+            .com_agente(rotas)
             .com_chamadas(chamadas, false)
     } else {
         let mut agenda = Agendador::novo(servico, Arc::new(acoes));

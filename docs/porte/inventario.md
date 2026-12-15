@@ -120,8 +120,14 @@ Só no socket de uma conta de agente (marcada no `conta.toml` dela), na ordem da
 | `POST /agente/aprovacoes` | `envio::enviar_aprovacao` |
 | `GET /agente/midia` | `midia::midia` |
 | `POST /agente/arquivo` | `midia::arquivo` |
+| `POST /agente/ligar` | `chamada::ligar` |
+| `POST /agente/chamadas/transcricao` | `chamada::transcricao` |
 | `GET /conta` | `conta::consultar` |
 | `POST /conta` | `conta::gravar` |
+
+Fora da tabela, porque não é pedido e resposta: o WebSocket `GET /agente/chamada` (ponte de áudio
+das ligações), em `chamada::conectar`, montado por `Servidor::com_agente` quando o `Agente` tem as
+chamadas.
 
 ## Rotas das chamadas
 
@@ -143,6 +149,7 @@ contas de pessoa (a de agente liga pelo `/agente/ligar`). O tratador fica em
 |---|---|
 | socket `zap.sock` com permissão 0600, trava da instância (`zap.lock`) e remoção do socket órfão | `socket_atende_pelo_zap_sock_com_permissao_e_trava` (zap-servico/tests/servico/socket.rs) |
 | rotas `/agente/*` e `/conta` só na conta de agente; a agenda só na conta de pessoa | `conta_de_pessoa_tem_a_agenda_e_nao_tem_a_ponte` (zap/src/servico.rs); `conta_marcada_como_agente_tem_a_ponte_e_nao_tem_a_agenda` (zap/src/servico.rs) |
+| ponte de áudio das ligações: um agente por vez, entrada só do dono e dos autorizados, PCM nos dois sentidos, fim e queda do WebSocket, `/agente/ligar` e transcrição | `ponte_chamada_*` (zap-servico/tests/servico/ponte_chamada.rs) |
 | rotas `/perfil/foto` só na conta de agente | `socket_perfil_somente_com_a_foto_dos_agentes` (zap-servico/tests/servico/rotas/socket.rs) |
 | `GET /eventos` e `GET /api/eventos` entregam o mesmo fluxo SSE | `sse_eventos_e_abrir` (zap-servico/tests/servico/sse.rs) |
 | cliente do socket: espera de 200 ms, repete só a conexão, prazo do envio + 15 s | `espera_tenta_a_cada_200_ms_ate_o_teto` (zap-sock/src/transporte.rs); `prazo_do_envio_e_o_do_go` (zap-sock/src/cliente.rs); `pedido_sai_uma_vez_quando_o_servico_sobe_durante_a_espera` (zap-sock/src/transporte.rs) |

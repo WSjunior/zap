@@ -18,6 +18,7 @@
 //! | `enviar`, `aprovacoes` (envio idempotente por chave) | `envio` |
 //! | `midia`, `arquivo` | `midia` |
 //! | `GET`/`POST /conta` | `conta` |
+//! | `ligar`, `chamadas/transcricao` e o WebSocket `GET /agente/chamada` | `chamada` |
 //!
 //! # Envio idempotente
 //!
@@ -32,6 +33,7 @@
 //! A [`ExtensaoAgente`] trata, antes de gravar, a escolha do dono num menu de aprovação e a
 //! citação de um menu e, depois, põe na fila a menção de um autorizado num grupo autorizado.
 
+mod chamada;
 mod conta;
 mod envio;
 mod fila;
@@ -53,11 +55,13 @@ use zap_historico::META_AGENTE_NOME;
 use zap_regras::agente::Politica;
 
 use crate::acoes::Acoes;
+use crate::chamadas::Chamadas;
 use crate::midia::Midias;
 use crate::servico::Servico;
 use crate::servidor::pedido::{self, LIMITE_JSON, Pedido};
 use crate::servidor::{Rota, Saida, Servidor, erros, rota};
 
+pub use chamada::PonteChamadas;
 pub use gravacao::ExtensaoAgente;
 pub use politica::FontePolitica;
 
@@ -77,6 +81,8 @@ pub(crate) const ROTAS_AGENTE: &[Rota<Agente>] = &[
     rota!(Post "/agente/aprovacoes", envio::enviar_aprovacao),
     rota!(Get "/agente/midia", midia::midia),
     rota!(Post "/agente/arquivo", midia::arquivo),
+    rota!(Post "/agente/ligar", chamada::ligar),
+    rota!(Post "/agente/chamadas/transcricao", chamada::transcricao),
     rota!(Get "/conta", fila::configuracao),
     rota!(Post "/conta", conta::gravar),
 ];
@@ -91,6 +97,8 @@ pub struct Agente {
     raiz: PathBuf,
     /// O nome da conta de agente servida.
     conta: String,
+    /// As chamadas da conta e a ponte de áudio; sem elas, `/agente/ligar` responde 503.
+    ligacoes: Option<chamada::Ligacoes>,
 }
 
 /// O par de cabeçalhos com que o agente prova que responde a um pedido de grupo que assumiu.
@@ -115,7 +123,16 @@ impl Agente {
             midias,
             raiz,
             conta: conta.into(),
+            ligacoes: None,
         }
+    }
+
+    /// Liga as `chamadas` da conta pela `ponte` de áudio: as rotas `/agente/ligar` e o
+    /// WebSocket `/agente/chamada`.
+    #[must_use]
+    pub fn com_chamadas(mut self, chamadas: Chamadas, ponte: PonteChamadas) -> Self {
+        self.ligacoes = Some(chamada::Ligacoes { chamadas, ponte });
+        self
     }
 
     /// A política atual da conta, ou 503 quando o `conta.toml` não vale.
@@ -174,7 +191,12 @@ impl Servidor {
     /// Acrescenta as rotas da ponte de agente, só no socket de uma conta de agente.
     #[must_use]
     pub fn com_agente(self, agente: Agente) -> Self {
-        self.com_rotas(ROTAS_AGENTE, Arc::new(agente))
+        let ponte = agente.ligacoes.clone().map(chamada::rota_chamada);
+        let servidor = self.com_rotas(ROTAS_AGENTE, Arc::new(agente));
+        match ponte {
+            Some(rota) => servidor.com_rota_avulsa(chamada::CAMINHO_CHAMADA, rota),
+            None => servidor,
+        }
     }
 }
 

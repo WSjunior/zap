@@ -22,13 +22,24 @@
 //! menu de aprovação dos agentes chega ao dono vindo do bot de interação, e a escolha nativa
 //! do dono chega aos agentes vinda do dono.
 //!
+//! A conta dos agentes tem as ligações pela ponte de áudio (`/agente/chamada`, `/agente/ligar`).
+//! Cada linha JSON na entrada padrão age sobre as chamadas do motor falso dessa conta:
+//!
+//! - `{"chamada":"entrada","id":"…","de":"<jid>"}`: uma chamada começa a tocar;
+//! - `{"chamada":"conectar","id":"…"}`: o áudio da chamada atendida ou feita conecta (o dono
+//!   atende a ligação do agente);
+//! - `{"chamada":"encerrar","id":"…","motivo":"desligou"|"recusada"|"queda"}`: a outra ponta
+//!   desliga, recusa ou cai.
+//!
+//! Linha que não é comando vai para a saída de erro e é ignorada.
+//!
 //! O binário sai sozinho quando a entrada padrão fecha (o teste terminou ou morreu) ou quando o
 //! processo pai muda (o pai morreu e o processo foi adotado), e apaga os sockets ao sair. Sai com
 //! 1 quando algo falhou no caminho, com o motivo na saída de erro: envio fora da borda, gravação
 //! da borda, servidor que terminou com erro, em pânico ou sem encerrar no teto.
 
 use std::error::Error;
-use std::io::{Read as _, Write as _};
+use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -36,21 +47,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use wacore_binary::Jid;
 
 use zap_historico::{Chave, Historico};
 use zap_motor_contrato::{
-    GravadorDuravel as _, InfoMensagem, MensagemRecebida, OrigemMensagem, ResultadoEnvio,
+    EventoMotor, GravadorDuravel as _, InfoMensagem, MensagemRecebida, MotivoFim, OrigemMensagem,
+    ResultadoEnvio,
 };
 use zap_motor_falso::{EsperaEntrega, MotorFalso};
 use zap_regras::agente::Politica;
 use zap_regras::contas;
 use zap_servico::{
-    Acoes, Agente, Api, AutomacaoConversas, Conta, Escuta, ExtensaoAcoes, ExtensaoAgente,
-    ExtensaoGravacao, FontePolitica, Fotos, Gravador, Midias, Papel, Publicador, RelogioSistema,
-    Servico, Servidor, travar_instancia,
+    Acoes, Agente, Api, AutomacaoConversas, Chamadas, Conta, Escuta, ExtensaoAcoes, ExtensaoAgente,
+    ExtensaoGravacao, FontePolitica, Fotos, Gravador, Midias, Papel, PonteChamadas, Publicador,
+    RelogioSistema, SemAudio, Servico, Servidor, travar_instancia,
 };
 
 /// De quanto em quanto tempo o binário confere se o processo pai mudou.
@@ -69,10 +81,12 @@ const BOT_INTERACAO: &str = "5511900000002@s.whatsapp.net";
 /// O grupo fictício autorizado.
 const GRUPO: &str = "120363000000000001@g.us";
 
-/// Uma conta no ar: o motor falso, o gravador (para a borda) e o servidor no socket.
+/// Uma conta no ar: o motor falso, o gravador (para a borda), as chamadas e o servidor no
+/// socket.
 struct ContaNoAr {
     motor: Arc<MotorFalso>,
     gravador: Gravador,
+    chamadas: Chamadas,
     socket: PathBuf,
     servidor: JoinHandle<std::io::Result<()>>,
 }
@@ -116,7 +130,25 @@ async fn main() -> Result<ExitCode, Box<dyn Error>> {
     saida.flush()?;
     drop(saida);
 
-    esperar_fim().await;
+    let (linhas, mut comandos) = mpsc::unbounded_channel();
+    ler_entrada(linhas);
+    let pai = std::os::unix::process::parent_id();
+    let pai_mudou = async {
+        let mut intervalo = tokio::time::interval(INTERVALO_PAI);
+        while std::os::unix::process::parent_id() == pai {
+            intervalo.tick().await;
+        }
+    };
+    tokio::pin!(pai_mudou);
+    loop {
+        tokio::select! {
+            linha = comandos.recv() => match linha {
+                Some(linha) => comando(&agentes, &linha).await,
+                None => break,
+            },
+            () = &mut pai_mudou => break,
+        }
+    }
     // Sem servidor vivo, o envio falha, e o fim do binário vem igual.
     let _ = parar.send(true);
     for conta in [pessoal, agentes] {
@@ -184,6 +216,11 @@ async fn subir(
         acoes_na_gravacao
     };
     let gravador = Gravador::novo(servico.clone(), extensao);
+    let ponte = agente.then(|| PonteChamadas::nova(servico.clone()));
+    let chamadas = match &ponte {
+        Some(ponte) => Chamadas::nova(servico.clone(), Arc::new(ponte.clone())),
+        None => Chamadas::nova(servico.clone(), Arc::new(SemAudio)),
+    };
     let midias = Midias::nova(servico.clone(), pasta.join("midia"));
     let acoes = Acoes::novo(servico.clone(), gravador.clone()).com_midias(midias.clone());
     let fotos = Fotos::nova(servico.clone(), pasta.join("fotos"));
@@ -197,11 +234,16 @@ async fn subir(
         conta.clone(),
         raiz.to_path_buf(),
     );
-    let servidor = if agente {
-        let ponte = Agente::novo(servico, acoes, midias, raiz.to_path_buf(), conta.nome());
-        Servidor::novo(api).com_agente(ponte)
-    } else {
-        Servidor::novo(api)
+    let api = api.com_chamadas(chamadas.clone());
+    let servidor = match ponte {
+        Some(ponte) => {
+            let rotas = Agente::novo(servico, acoes, midias, raiz.to_path_buf(), conta.nome())
+                .com_chamadas(chamadas.clone(), ponte);
+            Servidor::novo(api)
+                .com_agente(rotas)
+                .com_chamadas(chamadas.clone(), false)
+        }
+        None => Servidor::novo(api).com_chamadas(chamadas.clone(), true),
     };
 
     let socket = pasta.join("zap.sock");
@@ -220,6 +262,7 @@ async fn subir(
     Ok(ContaNoAr {
         motor,
         gravador,
+        chamadas,
         socket,
         servidor,
     })
@@ -270,25 +313,62 @@ fn borda(
     }
 }
 
-/// Espera a entrada padrão fechar ou o processo pai mudar.
-async fn esperar_fim() {
-    let (fechou, entrada_fechada) = oneshot::channel::<()>();
-    // Thread própria e solta: a leitura bloqueante não segura o fim do processo.
+/// Lê a entrada padrão linha a linha numa thread própria e solta: a leitura bloqueante não segura
+/// o fim do processo. A entrada fechada fecha `linhas`.
+fn ler_entrada(linhas: mpsc::UnboundedSender<String>) {
     std::thread::spawn(move || {
-        let mut entrada = std::io::stdin().lock();
-        let mut descarte = [0u8; 256];
-        while matches!(entrada.read(&mut descarte), Ok(lidos) if lidos > 0) {}
-        let _ = fechou.send(());
+        for linha in std::io::stdin().lock().lines() {
+            let Ok(linha) = linha else {
+                break;
+            };
+            if linhas.send(linha).is_err() {
+                break;
+            }
+        }
     });
-    let pai = std::os::unix::process::parent_id();
-    let pai_mudou = async {
-        let mut intervalo = tokio::time::interval(INTERVALO_PAI);
-        while std::os::unix::process::parent_id() == pai {
-            intervalo.tick().await;
+}
+
+/// Um comando de chamada sobre o motor falso da conta dos `agentes`.
+async fn comando(agentes: &ContaNoAr, linha: &str) {
+    let linha = linha.trim();
+    if linha.is_empty() {
+        return;
+    }
+    let pedido: serde_json::Value = match serde_json::from_str(linha) {
+        Ok(pedido) => pedido,
+        Err(erro) => {
+            eprintln!("comando ignorado ({erro}): {linha}");
+            return;
         }
     };
-    tokio::select! {
-        _ = entrada_fechada => {}
-        () = pai_mudou => {}
+    let campo = |nome: &str| pedido[nome].as_str().unwrap_or_default().to_owned();
+    let id = campo("id");
+    match campo("chamada").as_str() {
+        "entrada" => match campo("de").parse::<Jid>() {
+            Ok(de) => {
+                let recebida = agentes.motor.chamar_entrada(&id, de);
+                agentes
+                    .chamadas
+                    .receber(EventoMotor::ChamadaRecebida(recebida))
+                    .await;
+            }
+            Err(erro) => eprintln!("comando ignorado (de inválido: {erro}): {linha}"),
+        },
+        "conectar" => match agentes.motor.chamada(&id) {
+            Some(chamada) => chamada.conectar(),
+            None => eprintln!("comando ignorado (sem a chamada {id}): {linha}"),
+        },
+        "encerrar" => {
+            let motivo = match campo("motivo").as_str() {
+                "recusada" => MotivoFim::Recusada,
+                "queda" => MotivoFim::Queda,
+                _ => MotivoFim::Desligou,
+            };
+            match agentes.motor.chamada(&id) {
+                Some(chamada) => chamada.encerrar(motivo),
+                None => eprintln!("comando ignorado (sem a chamada {id}): {linha}"),
+            }
+        }
+        _ => eprintln!("comando ignorado: {linha}"),
     }
 }

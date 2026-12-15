@@ -51,7 +51,7 @@ pub use acoes::{
     MENCAO_TODOS, PerfilAgentes, Preparada, PreparadorMidia, Voz,
 };
 pub use agenda::{Agendador, ContasDeAgente, EnvioAgendado};
-pub use agente::{Agente, ExtensaoAgente, FontePolitica};
+pub use agente::{Agente, ExtensaoAgente, FontePolitica, PonteChamadas};
 pub use automacao::{AutomacaoConversas, INTERVALO_AUTOMACAO};
 pub use chamadas::{
     Chamadas, Entrada, ErroChamada, Ligacao, PRAZO_ATENDER, PRAZO_TOQUE, PontaAudio,

@@ -81,7 +81,7 @@ impl PontaAudio for PontaFalsa {
         Ok(canais)
     }
 
-    fn encerrada(&self, id: &str, situacao: SituacaoChamada) {
+    fn encerrada(&self, id: &str, situacao: SituacaoChamada, _motivo: MotivoFim) {
         if let Some(conferir) = self.linha_no_fim.get() {
             self.linhas_no_fim.lock().expect("trava").push(conferir(id));
         }

@@ -5,7 +5,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use zap_api::EstadoChamada;
 use zap_audio::SessaoAudio;
 use zap_historico::SituacaoChamada;
-use zap_motor_contrato::{CanaisAudio, ChamadaRecebida, async_trait};
+use zap_motor_contrato::{CanaisAudio, ChamadaRecebida, MotivoFim, async_trait};
 use zap_servico::{Entrada, PontaAudio, SemAudio};
 
 /// A ponta de áudio da conta de pessoa: toca as chamadas de voz 1:1 como a [`SemAudio`] e, ao
@@ -48,7 +48,7 @@ impl PontaAudio for AudioDoSistema {
         }
     }
 
-    fn encerrada(&self, id: &str, _situacao: SituacaoChamada) {
+    fn encerrada(&self, id: &str, _situacao: SituacaoChamada, _motivo: MotivoFim) {
         // Só o áudio desta chamada: o de uma chamada nova, aberto enquanto esta gravava o
         // registro, continua.
         let mut aberta = self.travar();

@@ -253,6 +253,18 @@ impl Servidor {
         self
     }
 
+    /// Acrescenta uma rota fora das tabelas (o WebSocket da ponte de áudio, que não é um
+    /// pedido e resposta).
+    ///
+    /// # Panics
+    ///
+    /// Com o caminho já usado por outra rota: é erro de programação, pego pelos testes.
+    pub(crate) fn com_rota_avulsa(mut self, caminho: &'static str, metodos: MethodRouter) -> Self {
+        let anterior = self.rotas.insert(caminho, metodos);
+        assert!(anterior.is_none(), "rota repetida: {caminho}");
+        self
+    }
+
     /// O roteador pronto, para atender no socket ([`Servidor::servir`]) ou nos testes.
     pub fn roteador(&self) -> Router {
         let sem_rota = self.sem_rota;

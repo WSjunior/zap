@@ -6,7 +6,10 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-axum.workspace = true
+# Canais de áudio das chamadas (os do contrato do motor).
+async-channel.workspace = true
+# `ws`: o WebSocket da ponte de áudio das ligações da conta de agente.
+axum = { workspace = true, features = ["ws"] }
 # Arquivo do aviso com mídia, que o pedido de envio traz em base64.
 base64.workspace = true
 futures-util.workspace = true
@@ -31,19 +34,21 @@ waproto.workspace = true
 # O TLS do download, o mesmo do motor.
 whatsapp-rust-ureq-http-client.workspace = true
 zap-api.workspace = true
+zap-audio.workspace = true
 zap-historico.workspace = true
 zap-motor-contrato.workspace = true
 zap-regras.workspace = true
 zap-sock.workspace = true
 
 [dev-dependencies]
-# Os canais de áudio da ponta falsa das chamadas.
-async-channel.workspace = true
+# `SinkExt` do cliente WebSocket dos testes da ponte de áudio.
+futures-util = { workspace = true, features = ["sink"] }
 http-body-util.workspace = true
 # SQL direto no histórico por outra conexão (falha injetada nos testes do gravador).
 rusqlite.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+tokio-tungstenite.workspace = true
 tower.workspace = true
 zap-motor-falso.workspace = true
 

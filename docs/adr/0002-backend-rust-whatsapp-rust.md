@@ -52,7 +52,7 @@ com versões, lints e perfis centralizados e a toolchain fixada em `rust-toolcha
 | `zap-motor-contrato` | 0 | trait `Motor`, enum `EventoMotor`, erros do motor; usa os tipos de mensagem e JID do motor | waproto, wacore-binary |
 | `zap-regras` | 1 | destino, contas e automação, mídia, regras do tray, agenda, autorização do Hermes | zap-api, waproto, jiff, unicode |
 | `zap-historico` | 2 | abertura com chave, conversão do banco em claro, migrações v1–v12, consultas | zap-api, zap-regras, waproto, rusqlite, jiff |
-| `zap-servico` | 2 | gravação de eventos, ações, mídia e fotos, agenda, automação, envios dos agentes, Hermes, servidor HTTP/SSE no socket | zap-api, zap-motor-contrato, zap-regras, zap-historico, zap-sock, waproto, wacore-binary, tokio, axum, ureq, image |
+| `zap-servico` | 2 | gravação de eventos, ações, mídia e fotos, agenda, automação, envios dos agentes, Hermes, ligações (estado e ponte de áudio), servidor HTTP/SSE/WebSocket no socket | zap-api, zap-motor-contrato, zap-regras, zap-historico, zap-sock, zap-audio (sem o dispositivo), waproto, wacore-binary, tokio, axum, ureq, image |
 | `zap-sock` | 2 | cliente HTTP e SSE pelo socket Unix | zap-api |
 | `zap-motor` | 2 | implementação de `Motor` com a whatsapp-rust; conversão de eventos; sessão cifrada; pareamento | zap-motor-contrato, whatsapp-rust e crates dela (whatsapp-rust-sqlite-storage, diesel, rusqlite), tokio, ureq |
 | `zap-motor-falso` | 2 | motor falso dos testes do serviço (apoio a teste, só em `[dev-dependencies]`) | zap-motor-contrato, waproto, wacore-binary, tokio |

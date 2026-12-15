@@ -72,6 +72,8 @@ thiserror = "2.0.21"
 # `ServiceExt::oneshot` dos testes de rota, sem socket.
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 tokio = { version = "1.54.2", default-features = false }
+# Cliente WebSocket dos testes da ponte de áudio: a versão do `ws` do axum, para um tungstenite só no grafo.
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 toml = { version = "1.2.3", default-features = false, features = ["display", "parse", "serde", "std"] }
 unicode-normalization = "0.1.26"
 # Na 0.1.3: o gpui_platform_web fixa `=0.1.3` (uma versão só no grafo).

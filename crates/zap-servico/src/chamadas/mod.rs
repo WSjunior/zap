@@ -79,8 +79,12 @@ pub trait PontaAudio: Send + Sync {
     /// A chamada começou: foi atendida, ou a oferta saiu.
     fn iniciada(&self, _estado: &EstadoChamada) {}
 
-    /// A chamada acabou.
-    fn encerrada(&self, _id: &str, _situacao: SituacaoChamada) {}
+    /// O áudio conectou: os dois lados já se ouvem.
+    fn conectada(&self, _estado: &EstadoChamada) {}
+
+    /// A chamada acabou, já registrada na conversa. O `motivo` é o do motor quando a chamada
+    /// passou pela alça; nas outras, o que corresponde à `situacao`.
+    fn encerrada(&self, _id: &str, _situacao: SituacaoChamada, _motivo: MotivoFim) {}
 }
 
 /// A ponta de uma conta sem áudio: deixa tocar as chamadas de voz 1:1 e não atende nenhuma.
@@ -616,6 +620,7 @@ impl Chamadas {
             })
         };
         if let Some(estado) = estado {
+            self.nucleo.ponta.conectada(&estado);
             self.publicar(estado);
         }
     }
@@ -633,7 +638,7 @@ impl Chamadas {
             None if ativa.de_mim && motivo == MotivoFim::Recusada => (SituacaoChamada::Recusada, 0),
             None => (SituacaoChamada::Perdida, 0),
         };
-        self.concluir(ativa, situacao, duracao).await;
+        self.concluir_por(ativa, situacao, duracao, motivo).await;
     }
 
     /// Depois de [`PRAZO_TOQUE`], a chamada que ainda toca aqui fica perdida.
@@ -679,7 +684,19 @@ impl Chamadas {
 
     /// Grava a chamada que acabou e, com a linha já na conversa, entrega o resultado, avisa a
     /// ponta e publica o fim.
-    async fn concluir(&self, mut ativa: Ativa, situacao: SituacaoChamada, duracao: i64) {
+    async fn concluir(&self, ativa: Ativa, situacao: SituacaoChamada, duracao: i64) {
+        self.concluir_por(ativa, situacao, duracao, motivo_de(situacao))
+            .await;
+    }
+
+    /// O [`Chamadas::concluir`] com o motivo do motor.
+    async fn concluir_por(
+        &self,
+        mut ativa: Ativa,
+        situacao: SituacaoChamada,
+        duracao: i64,
+        motivo: MotivoFim,
+    ) {
         let estado = ativa.estado("encerrada");
         self.registrar(RegistroChamada {
             conversa: ativa.com.clone(),
@@ -700,7 +717,7 @@ impl Chamadas {
             // Quem ligou pode ter desistido de esperar o resultado.
             let _ = enviar.send(resultado);
         }
-        self.nucleo.ponta.encerrada(&ativa.id, situacao);
+        self.nucleo.ponta.encerrada(&ativa.id, situacao, motivo);
         self.publicar(estado);
     }
 
@@ -774,6 +791,15 @@ impl Chamadas {
 
     fn travar(&self) -> MutexGuard<'_, Option<Ativa>> {
         travar(&self.nucleo.ativa)
+    }
+}
+
+/// O motivo do fim de uma chamada que acabou sem passar pela alça.
+fn motivo_de(situacao: SituacaoChamada) -> MotivoFim {
+    match situacao {
+        SituacaoChamada::Atendida => MotivoFim::AtendidaEmOutro,
+        SituacaoChamada::Recusada => MotivoFim::Recusada,
+        SituacaoChamada::Perdida => MotivoFim::Perdida,
     }
 }
 
