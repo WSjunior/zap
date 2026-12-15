@@ -696,31 +696,60 @@ impl Gravador {
         };
         // Quem recebeu, leu ou ouviu a mensagem minha no grupo (o "Dados da mensagem"); o estado
         // do participante nunca volta atrás.
-        let participante = (origem.grupo && !origem.de_mim).then(|| {
-            let estado = match recibo.tipo {
-                TipoRecibo::Lida => "lida",
-                TipoRecibo::Tocada => "tocada",
-                _ => "entregue",
-            };
-            (origem.remetente.to_non_ad().to_string(), estado, recibo.em)
-        });
+        if origem.grupo {
+            return self.recibo_de_grupo(conversa, recibo).await;
+        }
         let (c, ids) = (conversa.clone(), recibo.ids.clone());
         self.servico()
             .banco()
-            .usar(move |h| {
-                if let Some((autor, estado, em)) = participante
-                    && let Err(erro) = h.salvar_recibo(&c, &ids, &autor, estado, em)
-                {
-                    log::warn!("erro ao gravar recibo do participante: {erro}");
-                }
-                h.atualizar_estado(&c, &ids, estado)
-            })
+            .usar(move |h| h.atualizar_estado(&c, &ids, estado))
             .await?;
         self.publicar(Evento::Recibo(EventoRecibo {
             conversa: conversa.clone(),
             ids: recibo.ids,
             estado: estado.to_owned(),
         }));
+        self.servico().publicar_conversa(&conversa);
+        Ok(())
+    }
+
+    /// Recibo de um membro do grupo: grava quem recebeu, leu ou ouviu a mensagem minha (o "Dados
+    /// da mensagem", sem voltar atrás) e muda o tique só quando todos os membros chegaram lá. O
+    /// recibo de outro aparelho meu não é de membro.
+    async fn recibo_de_grupo(&self, conversa: String, recibo: Recibo) -> Result<(), ErroServico> {
+        let membro = recibo.origem.remetente.to_non_ad();
+        let motor = self.servico().motor();
+        if [motor.eu(), motor.meu_lid()]
+            .iter()
+            .flatten()
+            .any(|eu| eu.user == membro.user)
+        {
+            return Ok(());
+        }
+        let estado = match recibo.tipo {
+            TipoRecibo::Lida => "lida",
+            TipoRecibo::Tocada => "tocada",
+            _ => "entregue",
+        };
+        let (c, ids, em) = (conversa.clone(), recibo.ids.clone(), recibo.em);
+        let mudaram = self
+            .servico()
+            .banco()
+            .usar(move |h| {
+                h.salvar_recibo(&c, &ids, &membro.to_string(), estado, em)?;
+                h.estado_pelos_recibos(&c, &ids)
+            })
+            .await?;
+        if mudaram.is_empty() {
+            return Ok(());
+        }
+        for (id, estado) in mudaram {
+            self.publicar(Evento::Recibo(EventoRecibo {
+                conversa: conversa.clone(),
+                ids: vec![id],
+                estado: estado.to_owned(),
+            }));
+        }
         self.servico().publicar_conversa(&conversa);
         Ok(())
     }

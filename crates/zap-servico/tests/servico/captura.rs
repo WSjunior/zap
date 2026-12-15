@@ -293,6 +293,15 @@ async fn minha_mensagem_entra_enviada_e_marca_lida() {
 #[tokio::test]
 async fn recibo_avanca_estado() {
     let mut ambiente = Ambiente::novo();
+    // Um membro além da conta: o recibo dele decide o tique.
+    ambiente
+        .historico
+        .salvar_grupo(&zap_historico::Grupo {
+            jid: GRUPO.to_owned(),
+            membros: 1,
+            ..zap_historico::Grupo::default()
+        })
+        .expect("grupo");
     ambiente
         .gravar(msg_grupo("A1", TELEFONE_PROPRIO, true, 100, texto("oi")))
         .await;

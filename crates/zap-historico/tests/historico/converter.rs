@@ -116,7 +116,7 @@ fn fixture_em_claro_sai_cifrada_com_as_mesmas_contagens() {
     );
 
     let db = Historico::abrir(&caminho, &CHAVE).expect("abrir convertido");
-    assert_eq!(linha(&db, "PRAGMA user_version"), ["15"]);
+    assert_eq!(linha(&db, "PRAGMA user_version"), ["16"]);
     assert_eq!(linha(&db, "PRAGMA application_id"), ["0"]);
     assert_eq!(
         linha(

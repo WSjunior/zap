@@ -25,6 +25,9 @@ pub struct Grupo {
     pub sou_admin: bool,
     /// Mensagens temporárias, em segundos (0 = desligado).
     pub temporarias: u32,
+    /// Membros além da própria conta (0 = não se sabe): a mensagem minha fica lida quando todos
+    /// leem.
+    pub membros: u32,
 }
 
 impl Historico {
@@ -442,11 +445,12 @@ impl Historico {
     /// [`ErroHistorico::Sqlite`] quando a gravação falha.
     pub fn salvar_grupo(&self, grupo: &Grupo) -> Result<(), ErroHistorico> {
         self.conexao().execute(
-            "INSERT INTO conversas (jid, nome, tipo, comunidade, eh_comunidade, eh_avisos, so_admins, sou_admin, temporarias)
-		VALUES (?, ?, 'grupo', ?, ?, ?, ?, ?, ?)
+            "INSERT INTO conversas (jid, nome, tipo, comunidade, eh_comunidade, eh_avisos, so_admins, sou_admin, temporarias, membros)
+		VALUES (?, ?, 'grupo', ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(jid) DO UPDATE SET nome = COALESCE(excluded.nome, conversas.nome), comunidade = excluded.comunidade,
 			eh_comunidade = excluded.eh_comunidade, eh_avisos = excluded.eh_avisos,
-			so_admins = excluded.so_admins, sou_admin = excluded.sou_admin, temporarias = excluded.temporarias",
+			so_admins = excluded.so_admins, sou_admin = excluded.sou_admin, temporarias = excluded.temporarias,
+			membros = CASE WHEN excluded.membros > 0 THEN excluded.membros ELSE conversas.membros END",
             params![
                 grupo.jid,
                 vazio_para_nulo(&grupo.nome),
@@ -455,7 +459,8 @@ impl Historico {
                 grupo.eh_avisos,
                 grupo.so_admins,
                 grupo.sou_admin,
-                grupo.temporarias
+                grupo.temporarias,
+                grupo.membros
             ],
         )?;
         Ok(())

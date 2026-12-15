@@ -9,12 +9,12 @@ use rusqlite::Connection;
 use crate::erro::ErroHistorico;
 
 /// Versão gravada em `PRAGMA user_version` depois das migrações.
-pub(crate) const VERSAO_ESQUEMA: i64 = 15;
+pub(crate) const VERSAO_ESQUEMA: i64 = 16;
 
 /// As migrações na ordem: a posição `i` leva o banco da versão `i` para a `i + 1`.
-pub(crate) const MIGRACOES: [&str; 15] = [
+pub(crate) const MIGRACOES: [&str; 16] = [
     DDL_V1, DDL_V2, DDL_V3, DDL_V4, DDL_V5, DDL_V6, DDL_V7, DDL_V8, DDL_V9, DDL_V10, DDL_V11,
-    DDL_V12, DDL_V13, DDL_V14, DDL_V15,
+    DDL_V12, DDL_V13, DDL_V14, DDL_V15, DDL_V16,
 ];
 
 const DDL_V1: &str = r#"
@@ -342,6 +342,10 @@ CREATE TRIGGER chamadas_ad AFTER DELETE ON mensagens WHEN old.tipo = 'chamada' B
 END;
 "#;
 
+/// v16: quantos membros o grupo tem além da conta (0 = não se sabe), para a mensagem minha só
+/// ficar lida quando todos leram.
+const DDL_V16: &str = r#"ALTER TABLE conversas ADD COLUMN membros INTEGER NOT NULL DEFAULT 0;"#;
+
 /// Cria ou atualiza o esquema conforme o `PRAGMA user_version`, numa transação só. Banco já na
 /// versão atual (ou mais nova) não roda nada.
 pub(crate) fn migrar(conexao: &Connection) -> Result<(), ErroHistorico> {
@@ -413,7 +417,7 @@ mod tests {
              INSERT INTO mensagens (conversa, id, remetente, de_mim, em, tipo, texto) VALUES ('g1@g.us', 'A1', 'x@s.whatsapp.net', 0, 500, 'texto', 'viagem de férias');",
         );
         let db = abrir(&caminho);
-        assert_eq!(primeira(&db, "PRAGMA user_version"), ["15"]);
+        assert_eq!(primeira(&db, "PRAGMA user_version"), ["16"]);
         assert_eq!(
             primeira(
                 &db,
@@ -494,7 +498,7 @@ mod tests {
                ('5511900000001@s.whatsapp.net', 'texto', 'Aviso', 'unico', 'agentes');",
         );
         let db = abrir(&caminho);
-        assert_eq!(primeira(&db, "PRAGMA user_version"), ["15"]);
+        assert_eq!(primeira(&db, "PRAGMA user_version"), ["16"]);
         let fila = db
             .consultar(
                 "SELECT seq, estado, gateway, solicitante FROM agente_entradas ORDER BY seq",
@@ -550,7 +554,7 @@ mod tests {
                ('5511900000001@s.whatsapp.net', 'D1', '5511900000001@s.whatsapp.net', 0, 100, 'texto', 'oi');",
         );
         let db = abrir(&caminho);
-        assert_eq!(primeira(&db, "PRAGMA user_version"), ["15"]);
+        assert_eq!(primeira(&db, "PRAGMA user_version"), ["16"]);
         assert_eq!(primeira(&db, "SELECT count(*) FROM chamadas"), ["0"]);
         assert_eq!(
             primeira(&db, "SELECT id, texto FROM mensagens"),

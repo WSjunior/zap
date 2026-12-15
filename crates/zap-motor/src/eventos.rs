@@ -100,7 +100,12 @@ pub(crate) fn converter_evento(
         }
         Event::Messages(lote) => converter_lote(lote),
         Event::Receipt(recibo) => Some(EventoMotor::Recibo(Recibo {
-            origem: converter_origem(&recibo.source),
+            origem: zap_motor_contrato::OrigemMensagem {
+                // A whatsapp-rust não preenche o `is_group` do recibo; o grupo vem da conversa.
+                grupo: recibo.source.is_group
+                    || recibo.source.chat.server == wacore_binary::Server::Group,
+                ..converter_origem(&recibo.source)
+            },
             ids: recibo.message_ids.iter().map(ToString::to_string).collect(),
             em: recibo.timestamp.as_secs(),
             tipo: tipo_do_recibo(&recibo.r#type),
@@ -403,6 +408,26 @@ mod tests {
             sender_alt: Some(Jid::pn("5511900000001")),
             ..MessageSource::default()
         }
+    }
+
+    /// A whatsapp-rust não preenche o `is_group` no recibo: o grupo sai do JID da conversa.
+    #[test]
+    fn recibo_de_grupo_vem_marcado_como_grupo() {
+        let recibo = Receipt::builder()
+            .source(MessageSource {
+                is_group: false,
+                ..origem_em_grupo()
+            })
+            .message_ids(vec!["A1".into()])
+            .timestamp(instante(1_765_000_100))
+            .r#type(ReceiptType::Read)
+            .offline(false)
+            .build();
+
+        let Some(EventoMotor::Recibo(convertido)) = converter(Event::Receipt(recibo)) else {
+            panic!("recibo");
+        };
+        assert!(convertido.origem.grupo);
     }
 
     #[test]

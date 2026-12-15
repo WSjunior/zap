@@ -275,6 +275,23 @@ pub(crate) fn grupo_para_banco(info: &InfoGrupo, eu: Option<&Jid>, meu_lid: Opti
         so_admins: info.so_admins_enviam,
         sou_admin,
         temporarias: info.temporizador.unwrap_or(0),
+        membros: membros_alem_de_mim(info, eu, meu_lid),
+    }
+}
+
+/// Quantos membros o grupo tem além da conta: pelos participantes, ou pela contagem do WhatsApp
+/// quando a lista não veio.
+fn membros_alem_de_mim(info: &InfoGrupo, eu: Option<&Jid>, meu_lid: Option<&Jid>) -> u32 {
+    let outros = info
+        .participantes
+        .iter()
+        .filter(|p| !participante_e_meu(p, eu, meu_lid))
+        .count();
+    if outros > 0 {
+        u32::try_from(outros).unwrap_or(u32::MAX)
+    } else {
+        info.quantidade_participantes
+            .map_or(0, |n| n.saturating_sub(1))
     }
 }
 
@@ -343,6 +360,7 @@ mod tests {
                 so_admins: true,
                 sou_admin: true,
                 temporarias: 0,
+                membros: 1,
             }
         );
         info.participantes[1].admin = false;

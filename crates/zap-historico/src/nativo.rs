@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use rusqlite::types::Value;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use zap_api::{Recibo, ResumoConversa, StatusContato};
 
@@ -57,6 +57,70 @@ impl Historico {
         drop(inserir);
         transacao.commit()?;
         Ok(())
+    }
+
+    /// O estado das mensagens minhas do grupo pelos recibos dos membros, como no celular:
+    /// "entregue" quando todos os membros receberam e "lida" quando todos leram ou ouviram. Sem a
+    /// contagem de membros do grupo nada muda. Devolve as mensagens que mudaram, com o estado novo.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroHistorico::Sqlite`] quando a consulta ou a gravação falha.
+    pub fn estado_pelos_recibos(
+        &self,
+        conversa: &str,
+        ids: &[String],
+    ) -> Result<Vec<(String, &'static str)>, ErroHistorico> {
+        let membros: i64 = self
+            .conexao()
+            .query_row(
+                "SELECT membros FROM conversas WHERE jid = ?",
+                [conversa],
+                |l| l.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        let mut mudaram = Vec::new();
+        if membros == 0 {
+            return Ok(mudaram);
+        }
+        for id in ids {
+            let (recebidos, lidos): (i64, i64) = self.conexao().query_row(
+                "SELECT count(*), COALESCE(SUM(estado IN ('lida', 'tocada')), 0) FROM recibos
+		WHERE conversa = ? AND mensagem = ?",
+                params![conversa, id],
+                |l| Ok((l.get(0)?, l.get(1)?)),
+            )?;
+            let estado = if lidos >= membros {
+                "lida"
+            } else if recebidos >= membros {
+                "entregue"
+            } else {
+                continue;
+            };
+            let antes = self.estado_da_mensagem(conversa, id)?;
+            self.atualizar_estado(conversa, std::slice::from_ref(id), estado)?;
+            if self.estado_da_mensagem(conversa, id)? != antes {
+                mudaram.push((id.clone(), estado));
+            }
+        }
+        Ok(mudaram)
+    }
+
+    fn estado_da_mensagem(
+        &self,
+        conversa: &str,
+        id: &str,
+    ) -> Result<Option<String>, ErroHistorico> {
+        Ok(self
+            .conexao()
+            .query_row(
+                "SELECT estado FROM mensagens WHERE conversa = ? AND id = ?",
+                params![conversa, id],
+                |l| l.get(0),
+            )
+            .optional()?
+            .flatten())
     }
 
     /// Recibos da mensagem, do mais antigo para o mais recente, com o nome do participante pelas

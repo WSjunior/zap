@@ -409,6 +409,60 @@ async fn recibos_por_participante_do_grupo() {
     assert_eq!(resumo, [(MARCOS, "lida", 120), (ana, "tocada", 140)]);
 }
 
+/// Mensagem minha no grupo: "entregue" só quando todos os membros receberam e "lida" só quando
+/// todos leram, como no celular; o recibo de outro aparelho meu não conta como membro.
+#[tokio::test]
+async fn recibo_do_grupo_so_fica_lida_quando_todos_leem() {
+    let ambiente = Ambiente::novo();
+    ambiente.motor.definir_proprio(EU);
+    ambiente
+        .historico
+        .salvar_grupo(&zap_historico::Grupo {
+            jid: GRUPO.to_owned(),
+            nome: "Futebol".to_owned(),
+            membros: 2,
+            ..zap_historico::Grupo::default()
+        })
+        .expect("grupo");
+    ambiente
+        .gravar(msg_grupo("A1", EU, true, 100, texto("oi")))
+        .await;
+    let estado =
+        || ambiente.linha("SELECT COALESCE(estado, '') FROM mensagens WHERE id = 'A1'")[0].clone();
+    let inicial = estado();
+    let ana = "111@lid";
+    let mut vistos = Vec::new();
+    for evento in [
+        recibo(no_grupo(EU, false), TipoRecibo::Entregue, 105),
+        recibo(no_grupo(MARCOS, false), TipoRecibo::Entregue, 110),
+        recibo(no_grupo(ana, false), TipoRecibo::Entregue, 120),
+        recibo(no_grupo(MARCOS, false), TipoRecibo::Lida, 130),
+        recibo(no_grupo(ana, false), TipoRecibo::Lida, 140),
+    ] {
+        ambiente.gravador.tratar(evento).await;
+        vistos.push(estado());
+    }
+
+    assert_eq!(
+        vistos,
+        [
+            inicial.clone(),
+            inicial,
+            "entregue".to_owned(),
+            "entregue".to_owned(),
+            "lida".to_owned()
+        ]
+    );
+    let participantes: Vec<String> = ambiente
+        .historico
+        .listar_recibos(GRUPO, "A1")
+        .expect("recibos")
+        .into_iter()
+        .map(|r| r.participante)
+        .collect();
+    assert_eq!(participantes, [MARCOS, ana], "o meu aparelho não é membro");
+}
+
 /// Recibo de conversa direta não vai para a lista de recibos por participante.
 #[tokio::test]
 async fn recibo_de_conversa_direta_nao_vai_para_recibos() {
