@@ -1,0 +1,13 @@
+[Unit]
+Description=zap: WhatsApp da conta %i (conexão e histórico)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=@BIN@/zap serve --conta %i
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,41 @@
+{
+  "nome": "Clube do Livro Fictício",
+  "descricao": "Grupo fictício de leitura.",
+  "criadoEm": 1794063600,
+  "souAdmin": true,
+  "podeEditar": true,
+  "soAdminsEnviam": false,
+  "soAdminsEditam": true,
+  "aprovacao": false,
+  "participantes": [
+    {
+      "jid": "5511999990001@s.whatsapp.net",
+      "nome": "Você",
+      "admin": true,
+      "dono": true,
+      "eu": true
+    },
+    {
+      "jid": "990000000011@lid",
+      "telefone": "5511999990011@s.whatsapp.net",
+      "nome": "Ana Fictícia",
+      "admin": false,
+      "dono": false,
+      "eu": false
+    },
+    {
+      "jid": "5511999990012@s.whatsapp.net",
+      "nome": "Bruno Exemplo",
+      "admin": true,
+      "dono": false,
+      "eu": false
+    },
+    {
+      "jid": "5511999990013@s.whatsapp.net",
+      "nome": "Carla Teste",
+      "admin": false,
+      "dono": false,
+      "eu": false
+    }
+  ]
+}

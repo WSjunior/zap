@@ -1,0 +1,19 @@
+[package]
+name = "zap-motor-falso"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# A espera do `esperar_conexao` travado, o envio que não responde e o portão do download.
+tokio = { workspace = true, features = ["sync", "time"] }
+wacore-binary.workspace = true
+waproto.workspace = true
+zap-motor-contrato.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+
+[lints]
+workspace = true

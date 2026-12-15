@@ -1,0 +1,49 @@
+[package]
+name = "zap-servico"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+axum.workspace = true
+# Arquivo do aviso com mídia, que o pedido de envio traz em base64.
+base64.workspace = true
+futures-util.workspace = true
+# Dimensões e miniatura JPEG da imagem enviada.
+image.workspace = true
+jiff.workspace = true
+log.workspace = true
+# Lê os parâmetros dos botões nativos do bot de interação recusando campo desconhecido.
+serde.workspace = true
+# Lê os botões dos interativos recebidos (`button_params_json`), só os campos de exibição.
+serde_json.workspace = true
+# SHA-256 do resumo do envio com chave.
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
+# O config.toml do usuário.
+toml.workspace = true
+# Baixa a foto de perfil pela URL do CDN.
+ureq.workspace = true
+wacore-binary.workspace = true
+waproto.workspace = true
+# O TLS do download, o mesmo do motor.
+whatsapp-rust-ureq-http-client.workspace = true
+zap-api.workspace = true
+zap-historico.workspace = true
+zap-motor-contrato.workspace = true
+zap-regras.workspace = true
+zap-sock.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+# SQL direto no histórico por outra conexão (falha injetada nos testes do gravador).
+rusqlite.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+tower.workspace = true
+zap-motor-falso.workspace = true
+
+[lints]
+workspace = true

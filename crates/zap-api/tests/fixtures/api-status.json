@@ -1,0 +1,27 @@
+{
+  "contatos": [
+    {
+      "jid": "5511999990014@s.whatsapp.net",
+      "nome": "Diego Modelo",
+      "fotoId": "",
+      "ultimaEm": 1796656500,
+      "mensagens": [
+        {
+          "seq": 16,
+          "conversa": "status@broadcast",
+          "id": "S1",
+          "remetente": "5511999990014@s.whatsapp.net",
+          "autor": "Diego Modelo",
+          "deMim": false,
+          "em": 1796656500,
+          "tipo": "texto",
+          "texto": "Bom dia, status fictício.",
+          "estado": "",
+          "editada": false,
+          "apagada": false,
+          "favorita": false
+        }
+      ]
+    }
+  ]
+}

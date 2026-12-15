@@ -1,0 +1,15 @@
+{
+  "tipo": "lista",
+  "opcoes": [
+    {
+      "id": "op1",
+      "titulo": "Aprovar"
+    },
+    {
+      "id": "op2",
+      "titulo": "Recusar"
+    }
+  ],
+  "fechada": false,
+  "em": 1796656000
+}

@@ -1,0 +1,45 @@
+{
+  "seq": 11,
+  "conversa": "120363000000000001@g.us",
+  "id": "G2",
+  "remetente": "5511999990001@s.whatsapp.net",
+  "autor": "Você",
+  "deMim": true,
+  "em": 1796656160,
+  "tipo": "enquete",
+  "texto": "Qual livro lemos em janeiro?",
+  "estado": "entregue",
+  "editada": false,
+  "apagada": false,
+  "favorita": false,
+  "midia": {
+    "tipo": "enquete",
+    "enquete": {
+      "pergunta": "Qual livro lemos em janeiro?",
+      "opcoes": [
+        "Livro A",
+        "Livro B",
+        "Livro C"
+      ],
+      "multipla": false
+    }
+  },
+  "votos": [
+    {
+      "votante": "5511999990012@s.whatsapp.net",
+      "nome": "Bruno Exemplo",
+      "opcoes": [
+        "Livro A"
+      ],
+      "em": 1796656200
+    },
+    {
+      "votante": "5511999990013@s.whatsapp.net",
+      "nome": "Carla Teste",
+      "opcoes": [
+        "Livro B"
+      ],
+      "em": 1796656210
+    }
+  ]
+}

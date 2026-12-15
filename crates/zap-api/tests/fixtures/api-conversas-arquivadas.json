@@ -1,0 +1,26 @@
+{
+  "arquivadas": 1,
+  "conversas": [
+    {
+      "jid": "5511999990013@s.whatsapp.net",
+      "nome": "Carla Teste",
+      "tipo": "direta",
+      "numero": "5511999990013",
+      "fotoId": "",
+      "ultimaEm": 1796569200,
+      "ultimaTexto": "Mensagem antiga arquivada",
+      "ultimaTipo": "texto",
+      "ultimaAutor": "Carla Teste",
+      "ultimaEstado": "",
+      "ultimaDeMim": false,
+      "ultimaApagada": false,
+      "naoLidas": 1,
+      "marcadaNaoLida": false,
+      "arquivada": true,
+      "favorita": false,
+      "fixadaEm": 0,
+      "silenciadaAte": 0,
+      "temporarias": 0
+    }
+  ]
+}

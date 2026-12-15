@@ -1,0 +1,16 @@
+{
+  "recibos": [
+    {
+      "participante": "5511999990013@s.whatsapp.net",
+      "nome": "Carla Teste",
+      "estado": "entregue",
+      "em": 1796656250
+    },
+    {
+      "participante": "5511999990012@s.whatsapp.net",
+      "nome": "Bruno Exemplo",
+      "estado": "lida",
+      "em": 1796656300
+    }
+  ]
+}

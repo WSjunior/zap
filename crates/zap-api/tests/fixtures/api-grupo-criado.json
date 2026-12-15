@@ -1,0 +1,10 @@
+{
+  "jid": "120363000000000002@g.us",
+  "falhas": [
+    {
+      "jid": "5511999990014@s.whatsapp.net",
+      "nome": "Diego Modelo",
+      "motivo": "a pessoa não está no grupo ou não tem WhatsApp"
+    }
+  ]
+}

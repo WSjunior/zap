@@ -1,0 +1,88 @@
+{
+  "agendamentos": [
+    {
+      "conta": "agentes",
+      "id": 4,
+      "conversa": "5511999990001@s.whatsapp.net",
+      "conversaNome": "5511999990001@s.whatsapp.net",
+      "tipo": "texto",
+      "texto": "Resumo semanal fictício",
+      "opcoes": [],
+      "multipla": false,
+      "repeticao": "semanal",
+      "dias": [
+        5
+      ],
+      "hora": "08:00",
+      "data": 0,
+      "ativo": true,
+      "proxima": 1796655900,
+      "ultima": 0,
+      "ultimaMensagem": "",
+      "ultimoErro": "sem conexão (fictício)"
+    },
+    {
+      "conta": "agentes",
+      "id": 3,
+      "conversa": "5511999990001@s.whatsapp.net",
+      "conversaNome": "5511999990001@s.whatsapp.net",
+      "tipo": "texto",
+      "texto": "Aviso fictício dos agentes",
+      "opcoes": [],
+      "multipla": false,
+      "repeticao": "unico",
+      "dias": [],
+      "hora": "",
+      "data": 1796659200,
+      "ativo": true,
+      "proxima": 1796659200,
+      "ultima": 0,
+      "ultimaMensagem": "",
+      "ultimoErro": ""
+    },
+    {
+      "conta": "pessoal",
+      "id": 2,
+      "conversa": "120363000000000001@g.us",
+      "conversaNome": "Clube do Livro Fictício",
+      "tipo": "enquete",
+      "texto": "Reunião desta semana?",
+      "opcoes": [
+        "Sim",
+        "Não"
+      ],
+      "multipla": false,
+      "repeticao": "semanal",
+      "dias": [
+        1,
+        4
+      ],
+      "hora": "19:30",
+      "data": 0,
+      "ativo": true,
+      "proxima": 1796682600,
+      "ultima": 1796569200,
+      "ultimaMensagem": "3EB0F1C71C10",
+      "ultimoErro": ""
+    },
+    {
+      "conta": "pessoal",
+      "id": 1,
+      "conversa": "5511999990011@s.whatsapp.net",
+      "conversaNome": "Ana Fictícia",
+      "tipo": "texto",
+      "texto": "Lembrete fictício do aniversário",
+      "opcoes": [],
+      "multipla": false,
+      "repeticao": "unico",
+      "dias": [],
+      "hora": "",
+      "data": 1796742000,
+      "ativo": true,
+      "proxima": 1796742000,
+      "ultima": 0,
+      "ultimaMensagem": "",
+      "ultimoErro": ""
+    }
+  ]
+}

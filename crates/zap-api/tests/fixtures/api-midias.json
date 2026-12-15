@@ -1,0 +1,29 @@
+{
+  "mensagens": [
+    {
+      "seq": 3,
+      "conversa": "5511999990011@s.whatsapp.net",
+      "id": "A3",
+      "remetente": "5511999990011@s.whatsapp.net",
+      "autor": "Ana Fictícia",
+      "deMim": false,
+      "em": 1796655720,
+      "tipo": "imagem",
+      "texto": "Foto do bolo fictício",
+      "estado": "",
+      "editada": false,
+      "apagada": false,
+      "favorita": false,
+      "midia": {
+        "tipo": "imagem",
+        "mime": "image/jpeg",
+        "tamanho": 2048,
+        "largura": 640,
+        "altura": 480,
+        "miniatura": true,
+        "baixavel": true
+      }
+    }
+  ],
+  "total": 2
+}

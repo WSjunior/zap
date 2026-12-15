@@ -1,0 +1,18 @@
+{
+  "agendamentos": 4,
+  "contatos": 5,
+  "conversas": 9,
+  "envios": 4,
+  "hermes_entradas": 3,
+  "hermes_respostas": 2,
+  "mensagens": 20,
+  "mensagens_fts": 20,
+  "mensagens_fts_config": 1,
+  "mensagens_fts_data": 7,
+  "mensagens_fts_docsize": 20,
+  "mensagens_fts_idx": 5,
+  "meta": 10,
+  "reacoes": 2,
+  "recibos": 2,
+  "votos": 2
+}

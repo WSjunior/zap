@@ -1,0 +1,5 @@
+# Configuração do zap. Copie para ~/.config/zap/config.toml (ou $XDG_CONFIG_HOME/zap/config.toml)
+# e deixe só o que usar: tudo aqui é opcional. O serviço lê o arquivo ao iniciar.
+
+# Fuso das mensagens agendadas e dos horários. Sem esta linha, vale o do sistema.
+fuso = "America/Sao_Paulo"

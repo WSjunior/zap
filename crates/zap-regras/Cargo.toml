@@ -1,0 +1,24 @@
+[package]
+name = "zap-regras"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+unicode-normalization.workspace = true
+unicode-properties.workspace = true
+waproto.workspace = true
+zap-api.workspace = true
+
+[dev-dependencies]
+# `static`: os testes trazem o fuso pelo `tz::get!`, sem ler o /usr/share/zoneinfo.
+jiff = { workspace = true, features = ["static"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

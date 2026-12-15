@@ -1,0 +1,22 @@
+{
+  "mensagens": [
+    {
+      "conversa": "5511999990011@s.whatsapp.net",
+      "conversaNome": "Ana Fictícia",
+      "id": "A3",
+      "autor": "Ana Fictícia",
+      "deMim": false,
+      "em": 1796655720,
+      "texto": "Foto do bolo fictício"
+    },
+    {
+      "conversa": "5511999990011@s.whatsapp.net",
+      "conversaNome": "Ana Fictícia",
+      "id": "A2",
+      "autor": "Você",
+      "deMim": true,
+      "em": 1796655660,
+      "texto": "Tudo certo, levo o bolo."
+    }
+  ]
+}

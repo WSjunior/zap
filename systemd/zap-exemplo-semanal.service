@@ -1,0 +1,14 @@
+[Unit]
+Description=zap: mensagem semanal de exemplo
+StartLimitIntervalSec=2h
+StartLimitBurst=5
+Requires=zap.service
+After=zap.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c '@BIN@/zap send --espera 2m --to "Teste" < %E/zap/agendadas/exemplo.txt'
+# Nova tentativa em falha (ex.: sem rede na hora marcada). Só repete o que falhou: o zap
+# send retorna erro quando o WhatsApp não confirmou o envio.
+Restart=on-failure
+RestartSec=5min

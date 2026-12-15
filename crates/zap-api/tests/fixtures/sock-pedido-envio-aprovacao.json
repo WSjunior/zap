@@ -1,0 +1,22 @@
+{
+  "menu": {
+    "titulo": "Ação fictícia",
+    "botao": "Escolher",
+    "opcoes": [
+      {
+        "id": "aprovar-1",
+        "titulo": "Aprovar"
+      },
+      {
+        "id": "recusar-1",
+        "titulo": "Recusar",
+        "descricao": "Nada é feito"
+      }
+    ]
+  },
+  "para": "5511999990002@s.whatsapp.net",
+  "texto": "Aprovar a ação fictícia?",
+  "tipo": "aprovacao",
+  "origem": "aviso",
+  "agente": "Hermes"
+}

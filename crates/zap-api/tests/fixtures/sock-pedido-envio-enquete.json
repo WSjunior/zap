@@ -1,0 +1,10 @@
+{
+  "para": "120363000000000001@g.us",
+  "texto": "Reunião desta semana?",
+  "tipo": "enquete",
+  "opcoes": [
+    "Sim",
+    "Não"
+  ],
+  "origem": "agendamento"
+}

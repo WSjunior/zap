@@ -1,0 +1,25 @@
+{
+  "conversas": [
+    {
+      "jid": "120363000000000099@newsletter",
+      "nome": "Canal de Notícias Fictício",
+      "tipo": "outro",
+      "numero": "",
+      "fotoId": "",
+      "ultimaEm": 1796656550,
+      "ultimaTexto": "Notícia fictícia do dia.",
+      "ultimaTipo": "texto",
+      "ultimaAutor": "120363000000000099",
+      "ultimaEstado": "",
+      "ultimaDeMim": false,
+      "ultimaApagada": false,
+      "naoLidas": 1,
+      "marcadaNaoLida": false,
+      "arquivada": false,
+      "favorita": false,
+      "fixadaEm": 0,
+      "silenciadaAte": 0,
+      "temporarias": 0
+    }
+  ]
+}

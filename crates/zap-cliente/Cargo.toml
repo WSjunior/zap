@@ -1,0 +1,36 @@
+[package]
+name = "zap-cliente"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+async-channel.workspace = true
+dirs.workspace = true
+emojis.workspace = true
+env_logger.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+gstreamer.workspace = true
+gstreamer-app.workspace = true
+gstreamer-video.workspace = true
+hound.workspace = true
+image.workspace = true
+jiff.workspace = true
+log.workspace = true
+qrcode.workspace = true
+rodio.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+smallvec.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+unicode-segmentation.workspace = true
+zap-api.workspace = true
+zap-regras.workspace = true
+zap-sock.workspace = true
+
+[lints]
+workspace = true

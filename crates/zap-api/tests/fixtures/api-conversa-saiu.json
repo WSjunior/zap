@@ -1,0 +1,22 @@
+{
+  "jid": "120363000000000001@g.us",
+  "nome": "Clube do Livro Fictício",
+  "tipo": "grupo",
+  "numero": "",
+  "fotoId": "",
+  "ultimaEm": 1796656240,
+  "ultimaTexto": "Chego às 15h.",
+  "ultimaTipo": "texto",
+  "ultimaAutor": "Ana Fictícia",
+  "ultimaEstado": "",
+  "ultimaDeMim": false,
+  "ultimaApagada": false,
+  "naoLidas": 2,
+  "marcadaNaoLida": false,
+  "arquivada": false,
+  "favorita": false,
+  "fixadaEm": 0,
+  "silenciadaAte": -1,
+  "saiu": true,
+  "temporarias": 0
+}

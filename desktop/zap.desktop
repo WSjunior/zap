@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=zap
+GenericName=WhatsApp pessoal
+Comment=Abre a janela do zap (WhatsApp pessoal)
+Exec=@BIN@/zap abrir
+Icon=zappessoal
+Terminal=false
+Categories=Network;InstantMessaging;
+Keywords=whatsapp;zap;zappessoal;mensagens;
+StartupNotify=false

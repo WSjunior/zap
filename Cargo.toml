@@ -1,0 +1,134 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# Cópias de crates do motor que precisamos alterar (ver vendor/README.md); entram pelo [patch].
+exclude = ["vendor/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unreachable_pub = "warn"
+
+[workspace.dependencies]
+async-channel = "2.5.0"
+# Decifra o começo da mídia para a prévia do vídeo; as mesmas versões do motor.
+aes = "0.9.4"
+async-trait = "0.1.92"
+# Servidor HTTP/1.1 da API no socket Unix da conta (zap-servico), sem os extras de TCP e tracing.
+axum = { version = "0.8.9", default-features = false, features = ["http1", "query", "tokio"] }
+base64 = "0.23.1"
+cbc = { version = "0.2.1", features = ["alloc", "block-padding"] }
+# CLI do binário zap: um parser por comando, com o despacho e a ajuda à mão como no Go.
+clap = { version = "4.6.10", features = ["derive"] }
+diesel = { version = "2.4.1", default-features = false, features = ["sqlite"] }
+dirs = "7.0.0"
+emojis = "0.9.1"
+env_logger = "0.11.13"
+flate2 = "1.1.11"
+# Fluxo do SSE e da mídia servida aos pedaços (`stream::unfold`).
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+getrandom = "0.4.4"
+# Vídeo e GIF dentro da janela do zap-cliente (playbin e appsink), com os decodificadores do sistema.
+gstreamer = "0.25.4"
+gstreamer-app = "0.25.2"
+gstreamer-video = "0.25.4"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
+hound = "3.5.1"
+# Leitura do corpo das respostas nos testes do servidor.
+http-body-util = "0.1.5"
+# Tipo do arquivo do `zap avisar` pelo conteúdo, quando a extensão não diz (o `http.DetectContentType` do Go).
+infer = "0.22.0"
+# Só os formatos que a página manda como imagem (dimensões e miniatura do envio de mídia).
+image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png"] }
+jiff = "1.1.1"
+# Ícone da bandeja (StatusNotifierItem) do zap-tray.
+ksni = "0.3.9"
+log = "0.4.35"
+# Tipo do arquivo do `zap avisar` pela extensão, quando a tabela do zap não diz (o `mime.TypeByExtension` do Go).
+mime_guess = "2.0.5"
+qrcode = { version = "0.15.0", default-features = false }
+rodio = { version = "0.23.0", default-features = false, features = ["playback", "recording", "wav"] }
+rust-embed = { version = "8.14.0", features = ["include-exclude"] }
+# Preso na 0.43: é a linha que usa o libsqlite3-sys 0.40, o mesmo que o Diesel do motor aceita
+# (um só libsqlite3-sys no grafo). O SQLCipher com OpenSSL embutido vale também para a conexão do motor.
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled-sqlcipher-vendored-openssl"] }
+# O quadro do `RenderImage` do gpui é um `SmallVec`; a mesma versão dele.
+smallvec = "1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+# `ServiceExt::oneshot` dos testes de rota, sem socket.
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
+tokio = { version = "1.54.2", default-features = false }
+toml = { version = "1.2.3", default-features = false, features = ["display", "parse", "serde", "std"] }
+unicode-normalization = "0.1.26"
+# Na 0.1.3: o gpui_platform_web fixa `=0.1.3` (uma versão só no grafo).
+unicode-properties = { version = "0.1.3", default-features = false, features = ["general-category"] }
+unicode-segmentation = "1.14.0"
+# Sem o `rustls` do padrão, que liga o aws-lc-rs: nos nossos binários ele falha com "failed to get random
+# bytes" em toda conexão. O provedor é o `ring`, o mesmo do motor.
+ureq = { version = "3.6.0", default-features = false, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
+# Notificações D-Bus do zap-tray. Na linha 5, a do ksni 0.3: o binário zap (que leva o tray) fica com um
+# zbus só. A 6 (a do notify-rust) entraria em dobro com a 5; as duas já estão no lock pelo gpui do cliente.
+zbus = { version = "5.19.0", default-features = false, features = ["tokio"] }
+
+# Motor: whatsapp-rust por git, fixada no commit 79fdb00 do main (13/12/2026). A 0.8.0 do crates.io
+# (30/11/2026) não tem as correções posteriores, como a do erro 400 no envio para grupo (07/12/2026,
+# issues #2233 e #2247). Os crates do mesmo repositório ficam no mesmo commit. Sem `voip`; `ring` é o
+# provedor de criptografia do transporte e do cliente HTTP (sem ele, `MissingCryptoProvider`). O
+# storage entra sem o `bundled-sqlite`: o SQLite do grafo é o SQLCipher do rusqlite.
+wacore-binary = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "79fdb0087ef76329b8fe136fbb5346d1c7207428" }
+waproto = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "79fdb0087ef76329b8fe136fbb5346d1c7207428" }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "79fdb0087ef76329b8fe136fbb5346d1c7207428", default-features = false, features = [
+    "sqlite-storage",
+    "tokio-transport",
+    "tokio-runtime",
+    "tokio-native",
+    "ureq-client",
+    "ring",
+] }
+# Para o zap-servico: a configuração de TLS (`ring`) do cliente HTTP do motor, nas fotos de perfil.
+whatsapp-rust-ureq-http-client = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "79fdb0087ef76329b8fe136fbb5346d1c7207428", default-features = false, features = ["ring"] }
+whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "79fdb0087ef76329b8fe136fbb5346d1c7207428", default-features = false }
+
+# Membros do workspace.
+zap-api = { path = "crates/zap-api" }
+zap-historico = { path = "crates/zap-historico" }
+zap-motor = { path = "crates/zap-motor" }
+zap-motor-contrato = { path = "crates/zap-motor-contrato" }
+# Apoio a teste: só em [dev-dependencies].
+zap-motor-falso = { path = "crates/zap-motor-falso" }
+zap-regras = { path = "crates/zap-regras" }
+zap-servico = { path = "crates/zap-servico" }
+zap-sock = { path = "crates/zap-sock" }
+zap-tray = { path = "crates/zap-tray" }
+
+# Cópias do motor em vendor/ (regras em vendor/README.md; motivo e diff no ORIGEM.md de cada uma).
+# Só o crate whatsapp-rust é trocado; os crates irmãos continuam vindo do git no mesmo commit.
+[patch."https://github.com/oxidezap/whatsapp-rust"]
+whatsapp-rust = { path = "vendor/whatsapp-rust" }
+
+# Testes e debug: só a linha do erro no próprio código, nada nas dependências.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# Build local de release: rápido de compilar.
+[profile.release]
+lto = "thin"
+strip = true
+
+# O binário publicado (cargo build --profile dist).
+[profile.dist]
+inherits = "release"
+lto = "fat"

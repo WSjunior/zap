@@ -1,0 +1,12 @@
+# Dados da conta (sessão, chaves e histórico): nunca versionar
+/data/
+# Spike descartável
+/spike-whatsapp-mcp/
+# Documentos de trabalho locais
+/docs/superpowers/
+/.superpowers/
+__pycache__/
+.pytest_cache/
+# Build do workspace Rust e config local do cargo (nightly desta máquina)
+/target/
+/.cargo/

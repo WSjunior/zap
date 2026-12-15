@@ -1,0 +1,19 @@
+{
+  "total": {
+    "enviados": 3,
+    "avisos": 1,
+    "agendamentos": 1,
+    "manuais": 1,
+    "falhas": 1
+  },
+  "hoje": {
+    "enviados": 3,
+    "avisos": 1,
+    "agendamentos": 1,
+    "manuais": 1,
+    "falhas": 1
+  },
+  "ultimoEnvio": 1796655900,
+  "ultimaFalha": 1796656000,
+  "ultimoErro": "falha fictícia de envio"
+}

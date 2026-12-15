@@ -1,0 +1,21 @@
+{
+  "conta": "pessoal",
+  "id": 5,
+  "conversa": "5511999990011@s.whatsapp.net",
+  "conversaNome": "Ana Fictícia",
+  "tipo": "texto",
+  "texto": "Bom dia fictício",
+  "opcoes": [],
+  "multipla": false,
+  "repeticao": "semanal",
+  "dias": [
+    2
+  ],
+  "hora": "09:00",
+  "data": 0,
+  "ativo": true,
+  "proxima": 1796731200,
+  "ultima": 0,
+  "ultimaMensagem": "",
+  "ultimoErro": ""
+}

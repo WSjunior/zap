@@ -1,0 +1,43 @@
+[package]
+name = "zap"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# O arquivo do `zap avisar` vai em base64 no pedido ao socket.
+base64.workspace = true
+clap.workspace = true
+env_logger.workspace = true
+infer.workspace = true
+log.workspace = true
+mime_guess.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+# No `zap send`, o que não é imprimível pela tabela Unicode sai como escape.
+unicode-properties.workspace = true
+zap-api.workspace = true
+zap-historico.workspace = true
+zap-motor.workspace = true
+zap-motor-contrato.workspace = true
+zap-regras.workspace = true
+zap-servico.workspace = true
+zap-sock.workspace = true
+zap-tray.workspace = true
+
+[dev-dependencies]
+# As rotas montadas pelo `serve`, em memória (`ServiceExt::oneshot`), sem socket.
+axum.workspace = true
+# O instante do relógio parado dos testes.
+jiff.workspace = true
+tempfile.workspace = true
+tower.workspace = true
+zap-motor-falso.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+wacore-binary.workspace = true
+waproto.workspace = true
+
+[lints]
+workspace = true

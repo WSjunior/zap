@@ -1,0 +1,13 @@
+[Unit]
+Description=zap: WhatsApp pessoal (conexão e histórico)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=@BIN@/zap serve
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

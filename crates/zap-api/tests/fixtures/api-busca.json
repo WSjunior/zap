@@ -1,0 +1,22 @@
+{
+  "mensagens": [
+    {
+      "conversa": "120363000000000001@g.us",
+      "conversaNome": "Clube do Livro Fictício",
+      "id": "G2",
+      "autor": "Você",
+      "deMim": true,
+      "em": 1796656160,
+      "texto": "Qual livro lemos em janeiro?"
+    },
+    {
+      "conversa": "120363000000000001@g.us",
+      "conversaNome": "Clube do Livro Fictício",
+      "id": "G1",
+      "autor": "Bruno Exemplo",
+      "deMim": false,
+      "em": 1796656100,
+      "texto": "@5511999990013 você traz o livro?"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+[Unit]
+Description=zap tray: ícone na barra, notificações e janela da interface
+PartOf=graphical-session.target
+After=graphical-session.target zap.service
+
+[Service]
+ExecStart=@BIN@/zap tray
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
