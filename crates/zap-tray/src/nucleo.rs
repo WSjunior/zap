@@ -11,11 +11,11 @@ use std::collections::{HashSet, VecDeque};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 
-use zap_api::{Evento, MensagemUI, ResumoConversa};
+use zap_api::{EstadoChamada, Evento, MensagemUI, ResumoConversa};
 use zap_historico::ErroHistorico;
 use zap_regras::tray::{EstadoTray, deve_notificar, texto_notificacao, total_nao_lidas};
 
-use crate::avisos::{ACAO_LIDA, Acao, Aviso};
+use crate::avisos::{ACAO_ATENDER, ACAO_LIDA, ACAO_RECUSAR, Acao, Aviso, CORPO_CHAMADA};
 use crate::icones::Icone;
 
 /// Intervalo mínimo entre duas leituras do histórico para o contador.
@@ -76,6 +76,10 @@ pub(crate) enum Pedido {
     Lida(String),
     /// `POST /abrir`.
     Abrir { conversa: String, tentativa: u32 },
+    /// `POST /chamadas/atender` com o ID da chamada.
+    Atender(String),
+    /// `POST /chamadas/recusar` com o ID da chamada.
+    Recusar(String),
 }
 
 /// O que o ícone e o menu mostram.
@@ -113,6 +117,8 @@ pub(crate) trait Portas {
     fn notificar(&mut self, aviso: Aviso);
     /// Tira a notificação da conversa (foi lida em outro lugar).
     fn fechar_aviso(&mut self, conversa: &str);
+    /// Tira a notificação da chamada (parou de tocar).
+    fn fechar_chamada(&mut self, id: &str);
     fn pedir(&mut self, pedido: Pedido);
     fn mostrar_janela(&mut self, agora: Timestamp);
     /// Passa ao ícone e ao menu o visual que mudou.
@@ -132,6 +138,8 @@ pub(crate) struct Nucleo {
     /// Quando a contagem pedida vence.
     contagem: Option<Timestamp>,
     abertura: Option<Abertura>,
+    /// A chamada que toca com a notificação aberta.
+    tocando: Option<String>,
 }
 
 /// O pedido de abrir a conversa em andamento.
@@ -163,6 +171,7 @@ impl Nucleo {
             vistas: Vistas::default(),
             contagem: None,
             abertura: None,
+            tocando: None,
         }
     }
 
@@ -183,7 +192,7 @@ impl Nucleo {
                 self.pedir_contagem(agora);
                 portas.pedir(Pedido::LerAnonimo);
             }
-            Entrada::Desconectado => self.desconectar(),
+            Entrada::Desconectado => self.desconectar(portas),
             Entrada::Evento(evento) => self.evento(evento, agora, portas),
             Entrada::Menu(ItemMenu::Sair) => return Fluxo::Sair,
             Entrada::Menu(item) => self.menu(item, agora, portas),
@@ -249,8 +258,44 @@ impl Nucleo {
             | Evento::Automacao
             | Evento::Politica
             | Evento::Abrir(_)
-            | Evento::Pareamento(_)
-            | Evento::Chamada(_) => {}
+            | Evento::Pareamento(_) => {}
+            Evento::Chamada(chamada) => self.chamada(&chamada, agora, portas),
+        }
+    }
+
+    /// A chamada recebida que começa a tocar ganha a notificação residente; ela sai quando a
+    /// chamada para de tocar (atendida, recusada, perdida ou atendida em outro aparelho).
+    fn chamada(&mut self, chamada: &EstadoChamada, agora: Timestamp, portas: &mut impl Portas) {
+        let toca = chamada.estado == "tocando" && !chamada.de_mim;
+        if toca && self.tocando.as_deref() == Some(chamada.id.as_str()) {
+            return;
+        }
+        self.parar_de_tocar(portas);
+        let pausado = self.estado.pausado_ate.is_some_and(|ate| agora < ate);
+        if !toca || !self.com_avisos || pausado {
+            return;
+        }
+        let titulo = portas.resumo(&chamada.com).map_or_else(
+            |_| {
+                let numero = chamada.com.split('@').next().unwrap_or_default();
+                format!("+{numero}")
+            },
+            |resumo| resumo.nome,
+        );
+        portas.notificar(Aviso {
+            conversa: chamada.com.clone(),
+            titulo,
+            corpo: CORPO_CHAMADA.to_owned(),
+            com_lida: false,
+            chamada: Some(chamada.id.clone()),
+        });
+        self.tocando = Some(chamada.id.clone());
+    }
+
+    /// Fecha a notificação da chamada que tocava.
+    fn parar_de_tocar(&mut self, portas: &mut impl Portas) {
+        if let Some(id) = self.tocando.take() {
+            portas.fechar_chamada(&id);
         }
     }
 
@@ -266,20 +311,23 @@ impl Nucleo {
     }
 
     fn acao(&mut self, acao: Acao, agora: Timestamp, portas: &mut impl Portas) {
-        if acao.chave == ACAO_LIDA {
-            portas.pedir(Pedido::Lida(acao.conversa));
-        } else {
-            portas.mostrar_janela(agora);
-            portas.pedir(Pedido::Abrir {
-                conversa: acao.conversa.clone(),
-                tentativa: 0,
-            });
-            self.abertura = Some(Abertura {
-                conversa: acao.conversa,
-                tentativa: 0,
-                proxima: None,
-            });
+        match (acao.chave.as_str(), &acao.chamada) {
+            (ACAO_LIDA, None) => return portas.pedir(Pedido::Lida(acao.conversa)),
+            (ACAO_RECUSAR, Some(id)) => return portas.pedir(Pedido::Recusar(id.clone())),
+            // Atende e abre a janela na conversa, onde ficam o mudo e o desligar.
+            (ACAO_ATENDER, Some(id)) => portas.pedir(Pedido::Atender(id.clone())),
+            _ => {}
         }
+        portas.mostrar_janela(agora);
+        portas.pedir(Pedido::Abrir {
+            conversa: acao.conversa.clone(),
+            tentativa: 0,
+        });
+        self.abertura = Some(Abertura {
+            conversa: acao.conversa,
+            tentativa: 0,
+            proxima: None,
+        });
     }
 
     /// Resposta de uma tentativa de abrir: insiste até a quarta mesmo com a janela respondendo
@@ -317,7 +365,9 @@ impl Nucleo {
         self.pedir_contagem(agora);
     }
 
-    fn desconectar(&mut self) {
+    fn desconectar(&mut self, portas: &mut impl Portas) {
+        // Sem o serviço, a chamada que tocava caiu junto.
+        self.parar_de_tocar(portas);
         self.conectado = false;
         self.visual.icone = Icone::Cinza;
         self.visual.dica = "zap: sem conexão com o zap serve".to_owned();
@@ -390,6 +440,7 @@ impl Nucleo {
                 titulo,
                 corpo,
                 com_lida: !self.visual.anonimo_marcado,
+                chamada: None,
             });
         }
     }
@@ -440,7 +491,7 @@ fn info_nao_lidas(mensagens: i64, conversas: i64) -> String {
 mod tests {
     use std::collections::HashMap;
 
-    use zap_api::{EventoRecibo, Foco, ModoAnonimo, SoJid};
+    use zap_api::{EstadoChamada, EventoRecibo, Foco, ModoAnonimo, SoJid};
 
     use super::*;
 
@@ -457,6 +508,7 @@ mod tests {
         resumos_lidos: usize,
         avisos: Vec<Aviso>,
         fechados: Vec<String>,
+        chamadas_fechadas: Vec<String>,
         pedidos: Vec<Pedido>,
         janelas: usize,
     }
@@ -484,6 +536,10 @@ mod tests {
 
         fn fechar_aviso(&mut self, conversa: &str) {
             self.fechados.push(conversa.to_owned());
+        }
+
+        fn fechar_chamada(&mut self, id: &str) {
+            self.chamadas_fechadas.push(id.to_owned());
         }
 
         fn pedir(&mut self, pedido: Pedido) {
@@ -701,6 +757,7 @@ mod tests {
                 titulo: "Futebol".to_owned(),
                 corpo: "Marcos: oi".to_owned(),
                 com_lida: true,
+                chamada: None,
             }]
         );
     }
@@ -861,6 +918,7 @@ mod tests {
         let acao = Acao {
             conversa: "g@g.us".to_owned(),
             chave: "lida".to_owned(),
+            chamada: None,
         };
         nucleo.tratar(Entrada::Acao(acao), t0(), &mut portas);
         assert_eq!(portas.pedidos, [Pedido::Lida("g@g.us".to_owned())]);
@@ -906,6 +964,7 @@ mod tests {
         let acao = Acao {
             conversa: "g@g.us".to_owned(),
             chave: "default".to_owned(),
+            chamada: None,
         };
         nucleo.tratar(Entrada::Acao(acao), t0(), &mut portas);
         assert_eq!(portas.janelas, 1);
@@ -927,6 +986,7 @@ mod tests {
         let acao = Acao {
             conversa: "g@g.us".to_owned(),
             chave: "default".to_owned(),
+            chamada: None,
         };
         nucleo.tratar(Entrada::Acao(acao), t0(), &mut portas);
         assert_eq!(responder_aberturas(&mut nucleo, &mut portas, |_| false), 10);
@@ -945,5 +1005,136 @@ mod tests {
             !vistas.ja_vista("g/0".to_owned()),
             "a mais antiga foi esquecida"
         );
+    }
+
+    const ANA: &str = "5500000000001@s.whatsapp.net";
+
+    fn chamada(estado: &str, id: &str) -> Entrada {
+        Entrada::Evento(Evento::Chamada(EstadoChamada {
+            estado: estado.to_owned(),
+            id: id.to_owned(),
+            com: ANA.to_owned(),
+            ..EstadoChamada::default()
+        }))
+    }
+
+    /// Núcleo conectado, com a conversa da Ana no histórico.
+    fn com_ana(portas: &mut PortasFalsas) -> Nucleo {
+        let nucleo = conectado(portas);
+        portas.resumos.insert(
+            ANA.to_owned(),
+            ResumoConversa {
+                jid: ANA.to_owned(),
+                nome: "Ana".to_owned(),
+                tipo: "direta".to_owned(),
+                ..ResumoConversa::default()
+            },
+        );
+        nucleo
+    }
+
+    fn acao_da_chamada(chave: &str) -> Entrada {
+        Entrada::Acao(Acao {
+            conversa: ANA.to_owned(),
+            chave: chave.to_owned(),
+            chamada: Some("C1".to_owned()),
+        })
+    }
+
+    #[test]
+    fn aviso_chamada_tocando_notifica_uma_vez_com_o_nome() {
+        let mut portas = PortasFalsas::default();
+        let mut nucleo = com_ana(&mut portas);
+        nucleo.tratar(chamada("tocando", "C1"), t0(), &mut portas);
+        nucleo.tratar(chamada("tocando", "C1"), t0(), &mut portas);
+        assert_eq!(
+            portas.avisos,
+            [Aviso {
+                conversa: ANA.to_owned(),
+                titulo: "Ana".to_owned(),
+                corpo: "Chamada de voz · conta pessoal".to_owned(),
+                com_lida: false,
+                chamada: Some("C1".to_owned()),
+            }]
+        );
+    }
+
+    #[test]
+    fn aviso_chamada_sem_conversa_mostra_o_numero() {
+        let mut portas = PortasFalsas::default();
+        let mut nucleo = conectado(&mut portas);
+        nucleo.tratar(chamada("tocando", "C1"), t0(), &mut portas);
+        assert_eq!(portas.avisos[0].titulo, "+5500000000001");
+    }
+
+    #[test]
+    fn aviso_chamada_fecha_quando_para_de_tocar() {
+        let mut portas = PortasFalsas::default();
+        let mut nucleo = com_ana(&mut portas);
+        nucleo.tratar(chamada("tocando", "C1"), t0(), &mut portas);
+        nucleo.tratar(chamada("em_chamada", "C1"), t0(), &mut portas);
+        nucleo.tratar(chamada("encerrada", "C1"), t0(), &mut portas);
+        assert_eq!(portas.chamadas_fechadas, ["C1"]);
+    }
+
+    #[test]
+    fn aviso_chamada_fecha_quando_o_servico_cai() {
+        let mut portas = PortasFalsas::default();
+        let mut nucleo = com_ana(&mut portas);
+        nucleo.tratar(chamada("tocando", "C1"), t0(), &mut portas);
+        nucleo.tratar(Entrada::Desconectado, t0(), &mut portas);
+        assert_eq!(portas.chamadas_fechadas, ["C1"]);
+    }
+
+    #[test]
+    fn aviso_chamada_feita_ou_em_pausa_nao_notifica() {
+        let mut portas = PortasFalsas::default();
+        let mut nucleo = com_ana(&mut portas);
+        nucleo.tratar(chamada("chamando", "C1"), t0(), &mut portas);
+        nucleo.tratar(Entrada::Menu(ItemMenu::Pausar), t0(), &mut portas);
+        nucleo.tratar(chamada("tocando", "C2"), t0(), &mut portas);
+        assert_eq!(portas.avisos, []);
+    }
+
+    #[test]
+    fn aviso_chamada_atender_pede_a_rota_e_abre_a_conversa() {
+        let mut portas = PortasFalsas::default();
+        let mut nucleo = com_ana(&mut portas);
+        nucleo.tratar(acao_da_chamada("atender"), t0(), &mut portas);
+        assert_eq!(
+            portas.pedidos,
+            [
+                Pedido::Atender("C1".to_owned()),
+                Pedido::Abrir {
+                    conversa: ANA.to_owned(),
+                    tentativa: 0,
+                },
+            ]
+        );
+        assert_eq!(portas.janelas, 1);
+    }
+
+    #[test]
+    fn aviso_chamada_recusar_so_pede_a_rota() {
+        let mut portas = PortasFalsas::default();
+        let mut nucleo = com_ana(&mut portas);
+        nucleo.tratar(acao_da_chamada("recusar"), t0(), &mut portas);
+        assert_eq!(portas.pedidos, [Pedido::Recusar("C1".to_owned())]);
+        assert_eq!(portas.janelas, 0);
+    }
+
+    #[test]
+    fn aviso_chamada_clique_no_corpo_abre_a_conversa() {
+        let mut portas = PortasFalsas::default();
+        let mut nucleo = com_ana(&mut portas);
+        nucleo.tratar(acao_da_chamada("default"), t0(), &mut portas);
+        assert_eq!(
+            portas.pedidos,
+            [Pedido::Abrir {
+                conversa: ANA.to_owned(),
+                tentativa: 0,
+            }]
+        );
+        assert_eq!(portas.janelas, 1);
     }
 }

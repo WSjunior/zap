@@ -19,7 +19,7 @@ use jiff::tz::TimeZone;
 use ksni::TrayMethods;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use zap_api::ResumoConversa;
+use zap_api::{CorpoChamada, RespostaOk, ResumoConversa};
 use zap_historico::{Chave, ErroHistorico, Historico};
 use zap_sock::{Cliente, ErroSock, Notificacao, Parada};
 
@@ -34,6 +34,8 @@ const PRAZO_ANONIMO: Duration = Duration::from_secs(5);
 const PRAZO_LIDA: Duration = Duration::from_secs(10);
 /// Prazo de cada tentativa de abrir a conversa.
 const PRAZO_ABRIR: Duration = Duration::from_secs(3);
+/// Prazo do "Atender" e do "Recusar" da notificação da chamada.
+const PRAZO_CHAMADA: Duration = Duration::from_secs(10);
 
 /// O que o tray precisa da conta.
 #[derive(Debug, Clone)]
@@ -203,6 +205,8 @@ trait Servico {
     fn definir_modo_anonimo(&self, ligado: bool) -> Result<bool, ErroSock>;
     fn lida(&self, conversa: &str) -> Result<(), ErroSock>;
     fn abrir(&self, conversa: &str) -> Result<(), ErroSock>;
+    fn atender_chamada(&self, id: &str) -> Result<(), ErroSock>;
+    fn recusar_chamada(&self, id: &str) -> Result<(), ErroSock>;
 }
 
 /// O socket da conta, com um prazo para cada tipo de chamada.
@@ -210,6 +214,7 @@ struct Socket {
     anonimo: Cliente,
     lida: Cliente,
     abrir: Cliente,
+    chamada: Cliente,
 }
 
 impl Socket {
@@ -218,7 +223,8 @@ impl Socket {
         Self {
             anonimo: cliente.clone().com_prazo(PRAZO_ANONIMO),
             lida: cliente.clone().com_prazo(PRAZO_LIDA),
-            abrir: cliente.com_prazo(PRAZO_ABRIR),
+            abrir: cliente.clone().com_prazo(PRAZO_ABRIR),
+            chamada: cliente.com_prazo(PRAZO_CHAMADA),
         }
     }
 }
@@ -239,6 +245,22 @@ impl Servico for Socket {
     fn abrir(&self, conversa: &str) -> Result<(), ErroSock> {
         self.abrir.abrir(conversa)
     }
+
+    fn atender_chamada(&self, id: &str) -> Result<(), ErroSock> {
+        self.chamada
+            .postar::<_, RespostaOk>("/chamadas/atender", &corpo_chamada(id))?;
+        Ok(())
+    }
+
+    fn recusar_chamada(&self, id: &str) -> Result<(), ErroSock> {
+        self.chamada
+            .postar::<_, RespostaOk>("/chamadas/recusar", &corpo_chamada(id))?;
+        Ok(())
+    }
+}
+
+fn corpo_chamada(id: &str) -> CorpoChamada {
+    CorpoChamada { id: id.to_owned() }
 }
 
 /// Faz os pedidos ao socket, um por vez, até o canal fechar; as respostas que o núcleo usa
@@ -276,6 +298,18 @@ fn atender_pedidos(servico: &impl Servico, pedidos: &Receiver<Pedido>, entradas:
                     ok,
                 })
             }
+            Pedido::Atender(id) => {
+                if let Err(erro) = servico.atender_chamada(&id) {
+                    log::warn!("não foi possível atender a chamada: {erro}");
+                }
+                None
+            }
+            Pedido::Recusar(id) => {
+                if let Err(erro) = servico.recusar_chamada(&id) {
+                    log::warn!("não foi possível recusar a chamada: {erro}");
+                }
+                None
+            }
         };
         if let Some(entrada) = resposta {
             // O laço já saiu: o tray está fechando.
@@ -311,6 +345,11 @@ impl Portas for PortasReais {
 
     fn fechar_aviso(&mut self, conversa: &str) {
         let comando = ComandoAviso::Fechar(conversa.to_owned());
+        let _ = self.dbus.send(ComandoDbus::Aviso(comando));
+    }
+
+    fn fechar_chamada(&mut self, id: &str) {
+        let comando = ComandoAviso::FecharChamada(id.to_owned());
         let _ = self.dbus.send(ComandoDbus::Aviso(comando));
     }
 
@@ -418,6 +457,8 @@ mod tests {
 
         fn fechar_aviso(&mut self, _conversa: &str) {}
 
+        fn fechar_chamada(&mut self, _id: &str) {}
+
         fn pedir(&mut self, _pedido: Pedido) {}
 
         fn mostrar_janela(&mut self, _agora: Timestamp) {}
@@ -514,6 +555,14 @@ mod tests {
         fn abrir(&self, conversa: &str) -> Result<(), ErroSock> {
             self.registrar(format!("POST /abrir {conversa}"), "abrir")
         }
+
+        fn atender_chamada(&self, id: &str) -> Result<(), ErroSock> {
+            self.registrar(format!("POST /chamadas/atender {id}"), "atender")
+        }
+
+        fn recusar_chamada(&self, id: &str) -> Result<(), ErroSock> {
+            self.registrar(format!("POST /chamadas/recusar {id}"), "recusar")
+        }
     }
 
     fn atender(servico: &ServicoFalso, lista: Vec<Pedido>) -> Vec<Entrada> {
@@ -561,6 +610,27 @@ mod tests {
             2,
             "trocar o modo e marcar como lida não respondem"
         );
+    }
+
+    #[test]
+    fn aviso_chamada_acoes_viram_as_rotas_da_chamada() {
+        let servico = ServicoFalso {
+            falhas: vec!["atender"],
+            ..ServicoFalso::default()
+        };
+        let entradas = atender(
+            &servico,
+            vec![
+                Pedido::Atender("C1".to_owned()),
+                Pedido::Recusar("C2".to_owned()),
+            ],
+        );
+        assert_eq!(
+            *servico.chamadas.borrow(),
+            ["POST /chamadas/atender C1", "POST /chamadas/recusar C2"],
+            "a falha de uma não impede a outra"
+        );
+        assert!(entradas.is_empty());
     }
 
     #[test]
