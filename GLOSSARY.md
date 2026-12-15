@@ -60,6 +60,22 @@ responde com envio que não se repete pela mesma chave e pede aprovação ao don
 transporta texto, áudio, imagens e arquivos. O Hermes é um agente que usa a ponte pelo
 plugin do repositório `hermes-zappessoal`; o zap não depende dele.
 
+## Ligação de agente
+
+Chamada de voz do WhatsApp entre uma conta de agente e uma pessoa, falada pela voz do
+agente. O zap atende e faz a chamada e repassa o áudio pela ponte de agente; quem fala é o
+agente (o Hermes usa a voz do Codex, no login do ChatGPT). Atende só o dono e os
+remetentes autorizados; a de outra pessoa é recusada e fica registrada como perdida. Por
+conta própria o agente liga só para o dono, quando precisa dele ou quando o dono pediu; sem
+resposta, desiste e manda por mensagem o que queria dizer. A transcrição fica guardada no
+histórico, presa ao registro da chamada, sem ser mandada no WhatsApp.
+
+## Registro de chamada
+
+Linha que uma ligação deixa na conversa, nas duas contas, como no WhatsApp: chamada de
+voz com a duração, perdida ou recusada. Cada conta tem uma chamada por vez; a que chega
+durante outra é recusada como ocupado e fica registrada como perdida.
+
 ## Resultado incerto
 
 Situação em que uma interrupção impede confirmar se um pedido foi executado ou
