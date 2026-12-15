@@ -19,6 +19,8 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "
 # No `zap send`, o que não é imprimível pela tabela Unicode sai como escape.
 unicode-properties.workspace = true
 zap-api.workspace = true
+# Microfone e alto-falante das ligações na conta de pessoa.
+zap-audio = { workspace = true, features = ["dispositivo"] }
 zap-historico.workspace = true
 zap-motor.workspace = true
 zap-motor-contrato.workspace = true

@@ -24,11 +24,12 @@ use zap_regras::contas;
 use zap_servico::{
     Acoes, Agendador, Agente, Api, AutomacaoConversas, Chamadas, Conexao, Configuracao, Conta,
     ContasDeAgente, Encerramento, EnvioAgendado, ErroAcao, Escuta, ExtensaoAcoes, ExtensaoAgente,
-    ExtensaoGravacao, FontePolitica, Fotos, Gravador, Midias, Papel, PerfilAgentes, Publicador,
-    RelogioSistema, SemAudio, Servico, Servidor, Trava, travar_instancia,
+    ExtensaoGravacao, FontePolitica, Fotos, Gravador, Midias, Papel, PerfilAgentes, PontaAudio,
+    Publicador, RelogioSistema, SemAudio, Servico, Servidor, Trava, travar_instancia,
 };
 use zap_sock::{Cliente, ErroSock, LeituraConta};
 
+use crate::audio::AudioDoSistema;
 use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar, pasta_de};
 use crate::conexao::{Abertura, Conectada, conectar};
 use crate::motor::{FabricaMotor, WhatsApp};
@@ -376,7 +377,13 @@ async fn montar(
         acoes_gravadas
     };
     let gravador = Gravador::novo(servico.clone(), extensao);
-    let chamadas = Chamadas::nova(servico.clone(), Arc::new(SemAudio));
+    // A conta de agente fala pela ponte com o agente; a de pessoa, pela placa de som.
+    let ponta: Arc<dyn PontaAudio> = if agente {
+        Arc::new(SemAudio)
+    } else {
+        Arc::new(AudioDoSistema::default())
+    };
+    let chamadas = Chamadas::nova(servico.clone(), ponta);
     gravador.ligar_chamadas(chamadas.clone());
     ponte.ligar(gravador.clone());
     tarefas.spawn({

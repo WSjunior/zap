@@ -24,6 +24,8 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "quer
 base64 = "0.23.1"
 cbc = { version = "0.2.1", features = ["alloc", "block-padding"] }
 # CLI do binário zap: um parser por comando, com o despacho e a ajuda à mão como no Go.
+# Microfone e alto-falante das ligações na conta pessoal (zap-audio); a mesma versão do rodio.
+cpal = "0.18.2"
 clap = { version = "4.6.10", features = ["derive"] }
 diesel = { version = "2.4.1", default-features = false, features = ["sqlite"] }
 dirs = "7.0.0"
@@ -57,6 +59,8 @@ rodio = { version = "0.23.0", default-features = false, features = ["playback", 
 rust-embed = { version = "8.14.0", features = ["include-exclude"] }
 # Preso na 0.43: é a linha que usa o libsqlite3-sys 0.40, o mesmo que o Diesel do motor aceita
 # (um só libsqlite3-sys no grafo). O SQLCipher com OpenSSL embutido vale também para a conexão do motor.
+# Conversão de taxa do áudio das ligações (zap-audio).
+rubato = "5.1.1"
 rusqlite = { version = "0.43.0", default-features = false, features = ["bundled-sqlcipher-vendored-openssl"] }
 # O quadro do `RenderImage` do gpui é um `SmallVec`; a mesma versão dele.
 smallvec = "1"
@@ -103,6 +107,7 @@ whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rus
 
 # Membros do workspace.
 zap-api = { path = "crates/zap-api" }
+zap-audio = { path = "crates/zap-audio", default-features = false }
 zap-historico = { path = "crates/zap-historico" }
 zap-motor = { path = "crates/zap-motor" }
 zap-motor-contrato = { path = "crates/zap-motor-contrato" }

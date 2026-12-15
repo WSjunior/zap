@@ -56,6 +56,7 @@ com versões, lints e perfis centralizados e a toolchain fixada em `rust-toolcha
 | `zap-sock` | 2 | cliente HTTP e SSE pelo socket Unix | zap-api |
 | `zap-motor` | 2 | implementação de `Motor` com a whatsapp-rust; conversão de eventos; sessão cifrada; pareamento | zap-motor-contrato, whatsapp-rust e crates dela (whatsapp-rust-sqlite-storage, diesel, rusqlite), tokio, ureq |
 | `zap-motor-falso` | 2 | motor falso dos testes do serviço (apoio a teste, só em `[dev-dependencies]`) | zap-motor-contrato, waproto, wacore-binary, tokio |
+| `zap-audio` | 2 | áudio das ligações: quadros, conversão de taxa e, com a feature `dispositivo`, o microfone e o alto-falante | zap-motor-contrato, rubato, cpal |
 | `zap-tray` | 2 | ícone (StatusNotifierItem), contador, notificações D-Bus, abrir o cliente | zap-api, zap-sock, zap-historico, zap-regras, tokio, ksni, zbus, image |
 | `zap` | 3 | CLI e `serve`: liga o `zap-servico` ao `zap-motor` | todos abaixo |
 | `zap-cliente` | 3 | interface GPUI | zap-api, zap-sock, gpui, gstreamer, qrcode |
