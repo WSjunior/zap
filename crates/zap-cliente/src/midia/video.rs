@@ -1,7 +1,11 @@
 //! Vídeo e GIF dentro da janela, pelo GStreamer do sistema.
 //!
-//! O `playbin3` abre o arquivo, toca o som e entrega cada quadro em BGRA na hora de mostrar; a
+//! O `playbin` abre o arquivo, toca o som e entrega cada quadro em BGRA na hora de mostrar; a
 //! janela só desenha o último. O GIF do WhatsApp é um vídeo sem som: toca no mesmo lugar.
+//!
+//! É o `playbin` clássico, não o `playbin3`: no GStreamer 1.24 do Ubuntu 24.04, o `playbin3` às
+//! vezes não termina o preroll e fica parado entre Ready e Playing (2 em 80 aberturas em
+//! paralelo; 0 em 80 com o `playbin`).
 
 use std::io::Write;
 use std::sync::{Arc, Mutex};
@@ -79,7 +83,7 @@ pub(crate) struct Video {
     playbin: gst::Element,
     quadro: Arc<Mutex<Option<Quadro>>>,
     avisos: async_channel::Receiver<Aviso>,
-    /// O `playbin3` lê de um endereço, não da memória.
+    /// O `playbin` lê de um endereço, não da memória.
     arquivo: Option<tempfile::NamedTempFile>,
     velocidade: f64,
 }
@@ -97,7 +101,7 @@ impl Video {
         let (enviar, avisos) = async_channel::unbounded();
         let quadro = Arc::new(Mutex::new(None));
         let tela = saida_de_quadros(&quadro, &enviar);
-        let playbin = gst::ElementFactory::make("playbin3")
+        let playbin = gst::ElementFactory::make("playbin")
             .property("uri", endereco.as_str())
             .property("video-sink", &tela)
             // O celular grava de lado e anota a rotação no arquivo.
@@ -228,7 +232,7 @@ impl Drop for Video {
     }
 }
 
-/// A saída do `playbin3`: guarda o último quadro e avisa quando o anterior já foi desenhado.
+/// A saída do `playbin`: guarda o último quadro e avisa quando o anterior já foi desenhado.
 fn saida_de_quadros(
     quadro: &Arc<Mutex<Option<Quadro>>>,
     enviar: &async_channel::Sender<Aviso>,
