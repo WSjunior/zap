@@ -114,6 +114,30 @@ montagem e a leitura a ele e lê, da mesma resposta, o `error` de cada `<partici
 O `src/features/mod.rs` e o `src/lib.rs` reexportam o `create_group_participant_errors`, com o
 comentário `zapPessoal`.
 
+## Alteração 3: aceite de chamada 1:1 sem `voip_settings`
+
+Quando a chamada negocia o Opus padrão, o `build_answer_signaling` (`wacore`) põe no `<accept>` um
+`<voip_settings uncompressed="1">` com o JSON curto do `standard_opus_voip_settings`. O servidor
+confirma (ack) o `<preaccept>` e o `<terminate>` da mesma chamada, mas descarta esse `<accept>` sem
+ack. Quem ligou nunca recebe o aceite: não troca a chave de leitura para o aparelho que atendeu, não
+decifra o áudio que chega e não publica `MediaConnected`. A chamada fica "atendida" de um lado e
+"recusada" do outro.
+
+Medido em 16/12/2026 entre duas contas nesta biblioteca, nos dois sentidos, com log de cada `<call>`
+enviado e de cada ack recebido: com o `<voip_settings>`, nenhum ack do `<accept>`; sem ele, o ack
+chega, quem ligou passa a "atendida" e o áudio sai decifrado. O caminho do MLow, que não põe o
+`<voip_settings>`, não muda.
+
+Não dá para resolver no nosso código: o `<accept>` é montado e enviado dentro do
+`start_direct_accept` (`src/voip/facade.rs`). A alteração é o `accept_without_voip_settings`, que
+tira o filho antes do envio:
+
+```diff
+     )?;
++    let accept = accept_without_voip_settings(accept);
+     teardown.arm();
+```
+
 ## Manifesto
 
 O `Cargo.toml` original herda do workspace do repositório (`rust-version.workspace`, dependências
@@ -131,4 +155,4 @@ precisaria de uma entrada própria no `[patch]`. Copiar só este crate são 15 M
 Quando a whatsapp-rust publicar um caminho para enviar uma criação com `SendOptions` e receber a
 identidade (ou o `SendResult` passar a trazê-la), a cópia e o `[patch]` saem, e o `zap-motor` passa
 a chamar a fachada pública. O mesmo vale para os erros por participante da criação de grupo: quando
-o `CreateGroupResult` (ou o participante da resposta) passar a trazê-los, sai a alteração 2.
+o `CreateGroupResult` (ou o participante da resposta) passar a trazê-los, sai a alteração 2. E a alteração 3 sai quando o `<accept>` do Opus padrão chegar a quem ligou sem ela.

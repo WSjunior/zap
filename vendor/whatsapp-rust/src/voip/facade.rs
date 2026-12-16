@@ -319,6 +319,19 @@ pub(super) async fn accept_direct(
     .await
 }
 
+/// zapPessoal: ver `ORIGEM.md` (alteração 3). O servidor descarta, sem ack, o `<accept>` 1:1 que
+/// leva o `<voip_settings>` do Opus padrão: quem ligou nunca sabe que a chamada foi atendida.
+fn accept_without_voip_settings(mut accept: wacore_binary::Node) -> wacore_binary::Node {
+    if let Some(wacore_binary::NodeContent::Nodes(actions)) = accept.content.as_mut() {
+        for action in actions {
+            if let Some(wacore_binary::NodeContent::Nodes(children)) = action.content.as_mut() {
+                children.retain(|child| child.tag != "voip_settings");
+            }
+        }
+    }
+    accept
+}
+
 async fn start_direct_accept(
     client: Arc<dyn DirectCallHost>,
     incoming: &IncomingCall,
@@ -409,6 +422,7 @@ async fn start_direct_accept(
         &client.generate_request_id(),
         &client.generate_request_id(),
     )?;
+    let accept = accept_without_voip_settings(accept);
     teardown.arm();
     registration.disarm();
     let result = async {
