@@ -9332,7 +9332,7 @@ dependencies = [
 
 [[package]]
 name = "zap"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -9366,7 +9366,7 @@ dependencies = [
 
 [[package]]
 name = "zap-api"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -9374,7 +9374,7 @@ dependencies = [
 
 [[package]]
 name = "zap-audio"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-channel",
  "cpal",
@@ -9386,7 +9386,7 @@ dependencies = [
 
 [[package]]
 name = "zap-cliente"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-channel",
  "dirs 7.0.0",
@@ -9417,7 +9417,7 @@ dependencies = [
 
 [[package]]
 name = "zap-historico"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "getrandom 0.4.4",
  "jiff 1.1.1",
@@ -9434,7 +9434,7 @@ dependencies = [
 
 [[package]]
 name = "zap-motor"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "aes 0.9.4",
  "async-channel",
@@ -9456,7 +9456,7 @@ dependencies = [
 
 [[package]]
 name = "zap-motor-contrato"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-channel",
  "async-trait",
@@ -9467,7 +9467,7 @@ dependencies = [
 
 [[package]]
 name = "zap-motor-falso"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-channel",
  "tokio",
@@ -9478,7 +9478,7 @@ dependencies = [
 
 [[package]]
 name = "zap-regras"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "jiff 1.1.1",
  "serde",
@@ -9493,7 +9493,7 @@ dependencies = [
 
 [[package]]
 name = "zap-servico"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "async-channel",
  "axum",
@@ -9528,7 +9528,7 @@ dependencies = [
 
 [[package]]
 name = "zap-sock"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -9541,7 +9541,7 @@ dependencies = [
 
 [[package]]
 name = "zap-tray"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "env_logger",
  "futures-util",
