@@ -35,7 +35,7 @@ impl Zap {
             cx.processor(|z, ix, window, cx| z.render_linha(ix, window, cx)),
         )
         .size_full()
-        .px(px(60.))
+        .px(px(super::balao::RECUO_LISTA))
         .pb(px(8.));
         div()
             .id("conversa")
@@ -332,6 +332,7 @@ impl Zap {
             .icone(Icone::Info),
             ItemMenu::new("Selecionar mensagens", |z, _, cx| {
                 z.selecao = Some(Default::default());
+                z.encaminhando = false;
                 z.menu = None;
                 cx.notify();
             })
@@ -414,16 +415,20 @@ impl Zap {
         cx.notify();
     }
 
+    /// A barra de baixo da seleção. Vinda do "Encaminhar" do menu, só tem cancelar, a contagem e
+    /// encaminhar, como no WhatsApp.
     fn render_barra_selecao(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.tema.clone();
         let n = self.selecao.as_ref().map_or(0, |s| s.len());
+        let completa = !self.encaminhando;
         div()
             .h(px(62.))
             .flex_none()
-            .px(px(16.))
+            .pl(px(15.))
+            .pr(px(16.))
             .flex()
             .items_center()
-            .gap(px(16.))
+            .gap(px(8.))
             .bg(t.fundo_compositor)
             .child(
                 botao_icone("cancelar-selecao", Icone::Fechar, &t).on_click(cx.listener(
@@ -433,7 +438,7 @@ impl Zap {
                     },
                 )),
             )
-            .child(div().flex_1().child(format!(
+            .child(div().flex_1().ml(px(4.)).text_size(px(14.5)).child(format!(
                 "{n} {}",
                 if n == 1 {
                     "selecionada"
@@ -441,43 +446,51 @@ impl Zap {
                     "selecionadas"
                 }
             )))
-            .child(
-                botao_icone("copiar-selecao", Icone::Copiar, &t).on_click(cx.listener(
-                    |z, _, _, cx| {
-                        let texto: Vec<String> = z
-                            .mensagens_selecionadas()
-                            .iter()
-                            .filter(|m| !m.texto.is_empty())
-                            .map(|m| m.texto.clone())
-                            .collect();
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(texto.join("\n")));
-                        z.selecao = None;
-                        z.avisar("Mensagens copiadas", cx);
-                    },
-                )),
-            )
-            .child(
-                botao_icone("estrelar-selecao", Icone::EstrelaContorno, &t).on_click(cx.listener(
-                    |z, _, _, cx| {
-                        for m in z.mensagens_selecionadas() {
-                            if !m.favorita {
-                                z.estrelar(&m, cx);
+            .when(completa, |d| {
+                d.child(
+                    botao_icone("copiar-selecao", Icone::Copiar, &t).on_click(cx.listener(
+                        |z, _, _, cx| {
+                            let texto: Vec<String> = z
+                                .mensagens_selecionadas()
+                                .iter()
+                                .filter(|m| !m.texto.is_empty())
+                                .map(|m| m.texto.clone())
+                                .collect();
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                texto.join("\n"),
+                            ));
+                            z.selecao = None;
+                            z.avisar("Mensagens copiadas", cx);
+                        },
+                    )),
+                )
+            })
+            .when(completa, |d| {
+                d.child(
+                    botao_icone("estrelar-selecao", Icone::EstrelaContorno, &t).on_click(
+                        cx.listener(|z, _, _, cx| {
+                            for m in z.mensagens_selecionadas() {
+                                if !m.favorita {
+                                    z.estrelar(&m, cx);
+                                }
                             }
-                        }
-                        z.selecao = None;
-                    },
-                )),
-            )
-            .child(
-                botao_icone("apagar-selecao", Icone::Apagar, &t).on_click(cx.listener(
-                    |z, _, _, cx| {
-                        let msgs = z.mensagens_selecionadas();
-                        if !msgs.is_empty() {
-                            z.pedir_apagar(msgs, cx);
-                        }
-                    },
-                )),
-            )
+                            z.selecao = None;
+                        }),
+                    ),
+                )
+            })
+            .when(completa, |d| {
+                d.child(
+                    botao_icone("apagar-selecao", Icone::Apagar, &t).on_click(cx.listener(
+                        |z, _, _, cx| {
+                            let msgs = z.mensagens_selecionadas();
+                            if !msgs.is_empty() {
+                                z.pedir_apagar(msgs, cx);
+                            }
+                        },
+                    )),
+                )
+            })
             .child(
                 botao_icone("encaminhar-selecao", Icone::EncaminharMenu, &t).on_click(cx.listener(
                     |z, _, w, cx| {

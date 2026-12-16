@@ -23,7 +23,7 @@ use crate::telas::lateral::tique;
 use crate::telas::visual::{largura_da_midia, legenda_do_documento};
 use crate::tema::{Tema, fonte, medida};
 use crate::ui::campo::COR_SELECAO;
-use crate::ui::comum::avatar;
+use crate::ui::comum::{avatar, caixa_marcar};
 use crate::ui::icone::{Icone, icone};
 
 /// Largura máxima do balão.
@@ -32,6 +32,10 @@ const MAX_BALAO: f32 = 560.;
 pub(super) const BORDA: f32 = 3.;
 /// Largura do cartão de link com a imagem em cima.
 const CARTAO: f32 = 280.;
+/// Recuo da lista de mensagens de cada lado (o `px` da lista em `conversa.rs`).
+pub(super) const RECUO_LISTA: f32 = 60.;
+/// Largura do balão do cartão de contato (medida no WhatsApp Web).
+const CONTATO: f32 = 336.;
 
 /// Achata estilos, links e menções (que podem se sobrepor) em faixas disjuntas.
 pub(crate) fn destaques(rico: &Rico, t: &Tema) -> Vec<(Range<usize>, HighlightStyle)> {
@@ -418,6 +422,7 @@ impl Zap {
                     .pb(px(8.))
                     .when(borda_fina(&m), |d| d.p(px(BORDA)))
                     .when(em_pe, |d| d.max_w(px(CARTAO + 2. * BORDA)))
+                    .when(m.tipo == "contato" && !m.apagada, |d| d.w(px(CONTATO)))
                     // A legenda, a citação e o nome quebram na largura da mídia.
                     .when_some(largura_da_midia(&m), |d, l| d.w(px(l + 2. * BORDA)))
             })
@@ -514,22 +519,33 @@ impl Zap {
             .items_start()
             .pt(px(if primeira { 10. } else { 2. }))
             .when(ultima, |d| d.pb(px(2.)))
-            .when(marcada, |d| d.bg(t.destaque.opacity(0.12)))
             .when_some(selecao, |d, _| {
-                d.cursor_pointer()
-                    .child(div().w(px(40.)).flex_none().pt(px(6.)).child(icone(
-                        if marcada {
-                            Icone::CaixaMarcada
-                        } else {
-                            Icone::ConfirmarCirculo
-                        },
-                        px(20.),
-                        if marcada {
-                            t.destaque
-                        } else {
-                            t.texto_secundario
-                        },
-                    )))
+                // Na seleção, o realce e a caixinha saem pelo recuo da lista: o realce vai de
+                // ponta a ponta e a caixinha fica a 21 px da borda, como no WhatsApp. Os balões
+                // recebidos andam para a direita, abrindo lugar para ela.
+                let ids2 = ids.clone();
+                d.relative()
+                    .cursor_pointer()
+                    .pl(px(41.))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("marcar-{}", m.id)))
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(px(-RECUO_LISTA))
+                            .right(px(-RECUO_LISTA))
+                            .pl(px(21.))
+                            .pt(px(if primeira { 12. } else { 4. }))
+                            .when(marcada, |d| d.bg(t.texto.opacity(0.05)))
+                            .child(caixa_marcar(marcada, &t))
+                            .on_click(cx.listener(move |z, _, _, cx| {
+                                if let Some(s) = z.selecao.as_mut() {
+                                    alternar(s, &ids2);
+                                }
+                                cx.notify();
+                            })),
+                    )
                     .on_click(cx.listener(move |z, _, _, cx| {
                         if let Some(s) = z.selecao.as_mut() {
                             alternar(s, &ids);
@@ -549,8 +565,8 @@ impl Zap {
             .into_any_element()
     }
 
-    /// Ao lado do balão: encaminhar, sempre à vista na mídia e no link, e reagir, com o mouse na
-    /// linha.
+    /// Ao lado do balão: encaminhar, sempre à vista na mídia, no link e no cartão de contato, e
+    /// reagir, com o mouse na linha.
     ///
     /// Do álbum, encaminha todas as mídias (`ids`) e reage à `primeira`.
     fn acoes_ao_lado(
@@ -577,7 +593,7 @@ impl Zap {
         let link = m.midia.as_ref().is_some_and(|d| d.link.is_some());
         let encaminhavel = link
             || match m.tipo.as_str() {
-                "imagem" | "video" | "documento" | "album" => true,
+                "imagem" | "video" | "documento" | "album" | "contato" => true,
                 "audio" => !voz,
                 _ => false,
             };
@@ -687,7 +703,11 @@ impl Zap {
             // A hora fica na linha da duração, dentro do áudio.
             "audio" => return col.child(self.render_audio(m, meta, cx)).into_any_element(),
             "documento" => col = col.child(self.render_documento(m, cx)),
-            "contato" => col = col.child(self.render_contatos(m, cx)),
+            "contato" => {
+                return col
+                    .child(self.render_contatos(m, meta, cx))
+                    .into_any_element();
+            }
             "enquete" => {
                 return col
                     .child(self.render_enquete(m, meta, cx))
@@ -919,55 +939,112 @@ impl Zap {
             .into_any_element()
     }
 
-    fn render_contatos(&mut self, m: &Mensagem, cx: &mut Context<Self>) -> AnyElement {
+    /// Cartão de contato como no WhatsApp: foto, nome e hora em cima; embaixo, de ponta a ponta,
+    /// "Conversar" e, na conta comercial, "Mostrar empresa".
+    fn render_contatos(
+        &mut self,
+        m: &Mensagem,
+        meta: AnyElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = self.tema.clone();
         let midia = m.midia.clone().unwrap_or_default();
-        let mut col = div().w(px(320.)).flex().flex_col();
+        if midia.contatos.is_empty() {
+            return div()
+                .flex()
+                .gap(px(8.))
+                .child(icone(Icone::Contato, px(20.), t.texto_secundario))
+                .child(m.texto.clone())
+                .child(meta)
+                .into_any_element();
+        }
+        let n = midia.contatos.len();
+        let mut meta = Some(meta);
+        let mut col = div().flex().flex_col();
         for (i, c) in midia.contatos.iter().enumerate() {
-            let numero = c.numero.clone();
+            let (jid, foto_id) = self.conversa_do_numero(&c.numero);
+            let foto = (!jid.is_empty())
+                .then(|| self.foto(&jid, &foto_id, cx))
+                .flatten();
+            // A hora vai no canto do último cartão, antes dos botões.
+            let hora = (i + 1 == n).then(|| meta.take()).flatten();
             col = col.child(
                 div()
-                    .py(px(8.))
+                    .relative()
+                    .h(px(60.))
+                    .px(px(8.))
                     .flex()
                     .items_center()
-                    .gap(px(12.))
-                    .child(avatar(&c.nome, None, px(44.), false, &t))
+                    .gap(px(15.))
+                    .child(avatar(&c.nome, foto, px(48.), false, &t))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
+                            .pb(px(6.))
                             .truncate()
-                            .text_size(fonte::TITULO_ITEM)
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(c.nome.clone()),
-                    ),
+                    )
+                    .when_some(hora, |d, h| {
+                        d.child(div().absolute().right(px(1.)).bottom(px(-4.)).child(h))
+                    }),
             );
-            if !numero.is_empty() {
-                col = col.child(
-                    div()
-                        .id(SharedString::from(format!("conversar-{}-{i}", m.id)))
-                        .py(px(8.))
-                        .border_t_1()
-                        .border_color(t.divisoria)
-                        .text_center()
-                        .text_color(t.link)
-                        .cursor_pointer()
-                        .child("Conversar")
-                        .on_click(cx.listener(move |z, _, w, cx| {
-                            z.conversar_com_numero(numero.clone(), w, cx)
-                        })),
-                );
+            if c.numero.is_empty() {
+                continue;
             }
-        }
-        if midia.contatos.is_empty() {
+            let botao = |nome: &str, rotulo: &'static str| {
+                div()
+                    .id(SharedString::from(format!("{nome}-{}-{i}", m.id)))
+                    .flex_1()
+                    .h(px(36.))
+                    .pt(px(6.))
+                    .pb(px(2.))
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.link)
+                    .cursor_pointer()
+                    .child(rotulo)
+            };
+            let (n1, n2) = (c.numero.clone(), c.numero.clone());
             col = col.child(
                 div()
+                    .mt(px(10.))
+                    // Os botões vão de ponta a ponta do balão, por cima do recuo dele.
+                    .mx(px(-7.))
+                    .border_t_1()
+                    .border_color(t.divisoria)
                     .flex()
-                    .gap(px(8.))
-                    .child(icone(Icone::Contato, px(20.), t.texto_secundario))
-                    .child(m.texto.clone()),
+                    .child(botao("conversar", "Conversar").on_click(cx.listener(
+                        move |z, _, w, cx| z.conversar_com_numero(n1.clone(), false, w, cx),
+                    )))
+                    .when(c.empresa, |d| {
+                        d.child(botao("empresa", "Mostrar empresa").on_click(cx.listener(
+                            move |z, _, w, cx| z.conversar_com_numero(n2.clone(), true, w, cx),
+                        )))
+                    }),
             );
         }
         col.into_any_element()
+    }
+
+    /// A conversa (jid e ID da foto) de um número de WhatsApp: a da lista, se houver; senão o jid
+    /// do número, sem ID de foto.
+    fn conversa_do_numero(&self, numero: &str) -> (String, String) {
+        if numero.is_empty() {
+            return (String::new(), String::new());
+        }
+        let prefixo = format!("{numero}@");
+        self.conversas
+            .iter()
+            .chain(self.arquivadas.iter())
+            .find(|c| c.numero == numero || c.jid.starts_with(&prefixo))
+            .map(|c| (c.jid.clone(), c.foto_id.clone()))
+            .unwrap_or_else(|| (format!("{numero}@s.whatsapp.net"), String::new()))
     }
 
     /// O cartão da prévia; clicar abre o endereço no navegador, inclusive o do YouTube.

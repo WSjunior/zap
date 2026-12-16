@@ -14,7 +14,7 @@ use crate::datas;
 use crate::modelo::lista::{Filtro, TipoPrevia, previa};
 use crate::tema::{Tema, fonte, medida};
 use crate::ui::campo::CampoTexto;
-use crate::ui::comum::{avatar, botao_icone, chip, item_painel, secao};
+use crate::ui::comum::{avatar, botao_icone, botao_icone_cor, chip, item_painel, secao};
 use crate::ui::icone::{Icone, icone};
 
 /// Cabeçalho de painel com seta de voltar e título (Arquivadas, Nova conversa...).
@@ -63,8 +63,20 @@ pub(crate) fn caixa_busca(campo: &Entity<CampoTexto>, t: &Tema, vazio: bool) -> 
                 .text_size(px(15.))
                 .child(campo.clone()),
         )
-        .when(!vazio, |d| {
-            d.child(icone(Icone::Fechar, px(18.), t.texto_secundario))
+        .when(!vazio, |d| d.child(limpar_busca(campo, t)))
+}
+
+/// O X da busca: apaga o que foi digitado e deixa o cursor no campo, como no WhatsApp.
+pub(crate) fn limpar_busca(campo: &Entity<CampoTexto>, t: &Tema) -> impl IntoElement {
+    let campo = campo.clone();
+    div()
+        .id("limpar-busca")
+        .flex_none()
+        .cursor_pointer()
+        .child(icone(Icone::Fechar, px(18.), t.texto_secundario))
+        .on_click(move |_, window, cx| {
+            campo.update(cx, |c, cx| c.limpar(cx));
+            crate::ui::campo::focar(&campo, window, cx);
         })
 }
 
@@ -127,8 +139,7 @@ impl Zap {
             div()
                 .h(medida::CABECALHO)
                 .flex_none()
-                .pl(px(20.))
-                .pr(px(10.))
+                .px(px(20.))
                 .flex()
                 .items_center()
                 .justify_between()
@@ -143,23 +154,36 @@ impl Zap {
                         })
                         .child("WhatsApp"),
                 )
+                // Como no WhatsApp: os três pontos e, por último, o botão verde de nova conversa.
                 .child(
                     div()
                         .flex()
-                        .gap(px(6.))
+                        .gap(px(8.))
                         .child(
-                            botao_icone("nova-conversa", Icone::NovaConversa, &t).on_click(
-                                cx.listener(|z, _, w, cx| {
-                                    z.ir_lateral(Lateral::NovaConversa, w, cx)
+                            botao_icone_cor("menu-lista", Icone::MaisOpcoes, t.texto, &t).on_click(
+                                cx.listener(|z, e: &gpui::ClickEvent, _, cx| {
+                                    let pos = e.position();
+                                    z.menu_principal(pos, cx);
                                 }),
                             ),
                         )
-                        .child(botao_icone("menu-lista", Icone::MaisOpcoes, &t).on_click(
-                            cx.listener(|z, e: &gpui::ClickEvent, _, cx| {
-                                let pos = e.position();
-                                z.menu_principal(pos, cx);
-                            }),
-                        )),
+                        .child(
+                            div()
+                                .id("nova-conversa")
+                                .size(px(40.))
+                                .flex_none()
+                                .rounded_full()
+                                .bg(t.destaque)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .hover(|d| d.opacity(0.9))
+                                .child(icone(Icone::NovaConversa, px(24.), t.texto_selo))
+                                .on_click(cx.listener(|z, _, w, cx| {
+                                    z.ir_lateral(Lateral::NovaConversa, w, cx)
+                                })),
+                        ),
                 )
                 .into_any_element()
         };
@@ -673,9 +697,9 @@ impl Zap {
                     Some("Número fora da agenda".into()),
                     &t,
                 )
-                .on_click(
-                    cx.listener(move |z, _, w, cx| z.conversar_com_numero(numero.clone(), w, cx)),
-                ),
+                .on_click(cx.listener(move |z, _, w, cx| {
+                    z.conversar_com_numero(numero.clone(), false, w, cx)
+                })),
             );
         }
         for c in contatos {
@@ -994,9 +1018,12 @@ impl Zap {
         cx.notify();
     }
 
+    /// Abre a conversa com o número; com `dados`, já com o painel "Dados do contato" (o
+    /// "Mostrar empresa" do cartão de contato).
     pub(crate) fn conversar_com_numero(
         &mut self,
         numero: String,
+        dados: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1008,11 +1035,14 @@ impl Zap {
                     crate::api::codificar(&numero)
                 ))
             },
-            |z, r, cx| match r {
+            move |z, r, cx| match r {
                 Ok(j) if !j.jid.is_empty() => {
                     z.lateral = Lateral::Conversas;
                     z.busca.update(cx, |b, cx| b.limpar(cx));
                     z.abrir(j.jid, cx);
+                    if dados {
+                        z.painel = Some(crate::app::Painel::Dados);
+                    }
                 }
                 Ok(_) => z.avisar("Esse número não está no WhatsApp", cx),
                 Err(e) => z.avisar(e.to_string(), cx),

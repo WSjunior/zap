@@ -1,5 +1,6 @@
 //! Arquivos de mídia no disco, áudio (reprodução e gravação) e vídeo.
 
+pub(crate) mod area;
 pub(crate) mod audio;
 pub(crate) mod desfoque;
 pub(crate) mod video;

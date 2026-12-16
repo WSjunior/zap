@@ -81,7 +81,11 @@ impl Render for Zap {
                         Some(texto) => {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(texto.to_owned()))
                         }
-                        None => cx.propagate(),
+                        // Com a foto aberta (visualizador ou foto do contato), copia a imagem.
+                        None => match z.imagem_aberta(cx) {
+                            Some(imagem) => z.copiar_imagem(imagem, cx),
+                            None => cx.propagate(),
+                        },
                     }
                 }))
                 .on_action(cx.listener(|z, _: &NovaConversa, w, cx| {
@@ -229,6 +233,8 @@ impl Zap {
             self.status_visto = None;
         } else if self.transcricao.is_some() {
             self.transcricao = None;
+        } else if self.foto_ampliada.is_some() {
+            self.foto_ampliada = None;
         } else if let Some(v) = self.visualizador.as_mut() {
             if v.tela_cheia {
                 v.tela_cheia = false;

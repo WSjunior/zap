@@ -42,6 +42,33 @@ pub(crate) fn ligar(t: &impl Transporte, para: &str) -> Resultado<String> {
     Ok(id)
 }
 
+/// Encaminha as mensagens `ids` da `conversa` aos `destinos` e, com `texto`, manda depois a
+/// mensagem a cada um, como o "Adicione uma mensagem" do WhatsApp.
+pub(crate) fn encaminhar(
+    t: &impl Transporte,
+    conversa: &str,
+    ids: &[String],
+    destinos: &[String],
+    texto: &str,
+) -> Resultado<()> {
+    for id in ids {
+        t.enviar::<serde_json::Value>(
+            &rota_da_mensagem(conversa, id, "encaminhar"),
+            &json!({ "destinos": destinos }),
+        )?;
+    }
+    let texto = texto.trim();
+    if !texto.is_empty() {
+        for destino in destinos {
+            t.enviar::<serde_json::Value>(
+                &rota_conversa(destino, "mensagens"),
+                &json!({ "texto": texto }),
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// `GET /chamadas/transcricao?id=`: as falas da ligação `id`, na ordem.
 pub(crate) fn transcricao(t: &impl Transporte, id: &str) -> Resultado<Vec<ItemTranscricao>> {
     let TranscricaoChamada { itens } =
@@ -420,6 +447,53 @@ mod testes {
         assert_eq!(descrever_grupo(&t, "1@g.us", "D").unwrap().descricao, "D");
         let corpos: Vec<_> = t.chamadas().into_iter().filter_map(|c| c.corpo).collect();
         assert_eq!(corpos, [json!({"nome": "Novo"}), json!({"descricao": "D"})]);
+    }
+
+    #[test]
+    fn encaminhar_manda_cada_mensagem_e_depois_o_texto_a_cada_destino() {
+        let t = TransporteFalso::default();
+        t.responde(
+            "POST /api/conversas/1%40g.us/mensagens/A/encaminhar",
+            r#"{"ok":true}"#,
+        )
+        .responde(
+            "POST /api/conversas/1%40g.us/mensagens/B/encaminhar",
+            r#"{"ok":true}"#,
+        )
+        .responde("POST /api/conversas/2%40g.us/mensagens", r#"{"id":"X"}"#)
+        .responde(
+            "POST /api/conversas/3%40s.whatsapp.net/mensagens",
+            r#"{"id":"Y"}"#,
+        );
+        let destinos = ["2@g.us".to_owned(), "3@s.whatsapp.net".to_owned()];
+        let ids = ["A".to_owned(), "B".to_owned()];
+        encaminhar(&t, "1@g.us", &ids, &destinos, "  olha isso  ").unwrap();
+        assert_eq!(
+            t.rotas(),
+            [
+                "POST /api/conversas/1%40g.us/mensagens/A/encaminhar",
+                "POST /api/conversas/1%40g.us/mensagens/B/encaminhar",
+                "POST /api/conversas/2%40g.us/mensagens",
+                "POST /api/conversas/3%40s.whatsapp.net/mensagens",
+            ]
+        );
+        let corpos: Vec<_> = t.chamadas().into_iter().filter_map(|c| c.corpo).collect();
+        assert_eq!(corpos[0], json!({"destinos": destinos}));
+        assert_eq!(corpos[2], json!({"texto": "olha isso"}));
+    }
+
+    #[test]
+    fn encaminhar_sem_texto_nao_manda_mensagem() {
+        let t = TransporteFalso::default();
+        t.responde(
+            "POST /api/conversas/1%40g.us/mensagens/A/encaminhar",
+            r#"{"ok":true}"#,
+        );
+        encaminhar(&t, "1@g.us", &["A".to_owned()], &["2@g.us".to_owned()], " ").unwrap();
+        assert_eq!(
+            t.rotas(),
+            ["POST /api/conversas/1%40g.us/mensagens/A/encaminhar"]
+        );
     }
 
     #[test]

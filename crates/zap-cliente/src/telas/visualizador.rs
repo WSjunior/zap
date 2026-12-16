@@ -1,17 +1,19 @@
 //! Visualizador de mídia: foto ou vídeo na janela inteira, com as ações no topo e a faixa de
 //! miniaturas da conversa embaixo.
 
+use std::sync::Arc;
+
 use gpui::{
-    AnyElement, ClickEvent, Context, MouseButton, MouseDownEvent, ObjectFit, Window, div, img,
-    prelude::*, px,
+    AnyElement, ClickEvent, Context, Image, MouseButton, MouseDownEvent, ObjectFit, Pixels, Point,
+    Window, div, img, prelude::*, px,
 };
 
 use crate::api::Mensagem;
-use crate::app::{Visualizador, Zap};
+use crate::app::{ItemMenu, Menu, Visualizador, Zap};
 use crate::midia::audio::minutos;
 use crate::modelo::visor::faixa;
 use crate::tema::fonte;
-use crate::ui::comum::{avatar, botao_icone};
+use crate::ui::comum::{avatar, botao_icone, botao_icone_cor};
 use crate::ui::icone::{Icone, icone};
 
 const TOPO: f32 = 60.;
@@ -22,6 +24,11 @@ const MINIATURA: f32 = 78.;
 const PASSO: f32 = 84.;
 /// Espaço de cada lado para as setas.
 const LADO: f32 = 80.;
+/// Foto de perfil ampliada: faixa de cima, folga embaixo e o maior lado (medidos no WhatsApp
+/// Web).
+const FOTO_TOPO: f32 = 70.;
+const FOTO_BAIXO: f32 = 10.;
+const FOTO_MAX: f32 = 640.;
 
 impl Zap {
     pub(super) fn render_visualizador(
@@ -69,11 +76,28 @@ impl Zap {
                 .justify_center()
                 .when_some(imagem, |d, i| {
                     d.child(
-                        img(i)
-                            .max_w(px(area.0 * zoom))
-                            .max_h(px(area.1 * zoom))
-                            .when(zoom > 1., |d| d.w(px(area.0 * zoom)).h(px(area.1 * zoom)))
-                            .object_fit(ObjectFit::Contain),
+                        div()
+                            .id("imagem-visualizador")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                img(i)
+                                    .max_w(px(area.0 * zoom))
+                                    .max_h(px(area.1 * zoom))
+                                    .when(zoom > 1., |d| {
+                                        d.w(px(area.0 * zoom)).h(px(area.1 * zoom))
+                                    })
+                                    .object_fit(ObjectFit::Contain),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(|z, e: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    let imagem = z.imagem_do_visualizador(cx);
+                                    z.menu_da_imagem(imagem, e.position, cx);
+                                }),
+                            ),
                     )
                 })
                 .into_any_element()
@@ -219,6 +243,12 @@ impl Zap {
                     z.pedir_encaminhar(m.conversa.clone(), vec![m.id.clone()], w, cx);
                 },
             ))
+            .when(foto_aberta, |d| {
+                d.child(acao("copiar-visual", Icone::Copiar, |z, _, _, cx| {
+                    let imagem = z.imagem_do_visualizador(cx);
+                    z.copiar_imagem(imagem, cx);
+                }))
+            })
             .child(acao("baixar-visual", Icone::Baixar, |z, m, _, cx| {
                 z.abrir_midia(m.clone(), true, cx);
             }))
@@ -308,6 +338,152 @@ impl Zap {
             .overflow_hidden()
             .children(itens)
             .into_any_element()
+    }
+
+    /// A foto de perfil ampliada, como o "Mostrar foto" do WhatsApp: véu escuro, quem é no alto
+    /// e a foto quadrada no meio. Clicar fora da foto fecha.
+    pub(super) fn render_foto_ampliada(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = self.tema.clone();
+        let Some(f) = self.foto_ampliada.clone() else {
+            return div().into_any_element();
+        };
+        let foto = self.foto(&f.jid, &f.foto_id, cx);
+        let janela = window.viewport_size();
+        let lado = (f32::from(janela.height) - FOTO_TOPO - FOTO_BAIXO)
+            .min(f32::from(janela.width) - 2. * LADO)
+            .clamp(120., FOTO_MAX);
+        let fechar = |z: &mut Zap, cx: &mut Context<Zap>| {
+            z.foto_ampliada = None;
+            cx.notify();
+        };
+        div()
+            .id("foto-ampliada")
+            .absolute()
+            .inset_0()
+            .bg(t.fundo_lista.opacity(0.96))
+            .flex()
+            .flex_col()
+            .occlude()
+            .on_click(cx.listener(move |z, _, _, cx| fechar(z, cx)))
+            .child(
+                div()
+                    .h(px(FOTO_TOPO))
+                    .flex_none()
+                    .pl(px(40.))
+                    .pr(px(24.))
+                    .flex()
+                    .items_center()
+                    .gap(px(15.))
+                    .child(avatar(&f.nome, foto.clone(), px(40.), f.grupo, &t))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(16.))
+                            .child(f.nome.clone()),
+                    )
+                    .child(
+                        botao_icone_cor("fechar-foto", Icone::Fechar, t.texto, &t)
+                            .on_click(cx.listener(move |z, _, _, cx| fechar(z, cx))),
+                    ),
+            )
+            .child(
+                div().flex_1().min_h_0().flex().justify_center().child(
+                    div()
+                        .id("foto-ampliada-imagem")
+                        .size(px(lado))
+                        .flex_none()
+                        .child(match foto.clone() {
+                            Some(i) => img(i)
+                                .size_full()
+                                .object_fit(ObjectFit::Cover)
+                                .into_any_element(),
+                            None => avatar(&f.nome, None, px(lado), f.grupo, &t),
+                        })
+                        // O clique na foto não fecha; o botão direito oferece copiar.
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |z, e: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                z.menu_da_imagem(foto.clone(), e.position, cx);
+                            }),
+                        ),
+                ),
+            )
+            .into_any_element()
+    }
+
+    /// A imagem que o Ctrl+C copia: a foto ampliada ou a do visualizador. `None` quando nenhuma
+    /// das duas está aberta.
+    pub(crate) fn imagem_aberta(&mut self, cx: &mut Context<Self>) -> Option<Option<Arc<Image>>> {
+        if let Some(f) = self.foto_ampliada.clone() {
+            return Some(self.foto(&f.jid, &f.foto_id, cx));
+        }
+        let video = self
+            .visualizador
+            .as_ref()
+            .and_then(|v| v.itens.get(v.atual))
+            .is_none_or(|m| m.tipo == "video");
+        (!video).then(|| self.imagem_do_visualizador(cx))
+    }
+
+    /// A foto aberta no visualizador, já baixada inteira (a miniatura não serve para copiar).
+    pub(crate) fn imagem_do_visualizador(&mut self, cx: &mut Context<Self>) -> Option<Arc<Image>> {
+        let m = self
+            .visualizador
+            .as_ref()
+            .and_then(|v| v.itens.get(v.atual))
+            .cloned()?;
+        (m.tipo != "video")
+            .then(|| self.midia_imagem(&m, cx))
+            .flatten()
+    }
+
+    /// O menu do botão direito sobre a foto aberta.
+    pub(crate) fn menu_da_imagem(
+        &mut self,
+        imagem: Option<Arc<Image>>,
+        posicao: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.menu = Some(Menu {
+            posicao,
+            itens: vec![
+                ItemMenu::new("Copiar imagem", move |z, _, cx| {
+                    z.copiar_imagem(imagem.clone(), cx)
+                })
+                .icone(Icone::Copiar),
+            ],
+            reacoes: None,
+        });
+        cx.notify();
+    }
+
+    /// Põe a foto na área de transferência; sem ela baixada, avisa.
+    pub(crate) fn copiar_imagem(&mut self, imagem: Option<Arc<Image>>, cx: &mut Context<Self>) {
+        let Some(imagem) = imagem else {
+            self.avisar("A imagem ainda está carregando", cx);
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_spawn(async move {
+                    crate::midia::area::copiar(imagem.format, &imagem.bytes)
+                })
+                .await;
+            this.update(cx, |z, cx| match r {
+                Ok(()) => z.avisar("Imagem copiada", cx),
+                Err(e) => z.avisar(format!("Não foi possível copiar a imagem: {e}"), cx),
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn ampliar(&mut self, vezes: f32, cx: &mut Context<Self>) {

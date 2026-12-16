@@ -9,7 +9,7 @@ use jiff::Timestamp;
 use zap_api::InfoGrupo;
 
 use crate::api::ConversaExt;
-use crate::app::{ItemMenu, Menu, Painel, Zap};
+use crate::app::{FotoAmpliada, ItemMenu, Menu, Painel, Zap};
 use crate::datas;
 use crate::modelo::grupo::{
     CliqueFoto, LIMITE_DESCRICAO, LIMITE_NOME, clique_foto, conferir_descricao, conferir_nome,
@@ -21,6 +21,9 @@ use crate::tema::{fonte, medida};
 use crate::ui::campo::{CampoTexto, EventoCampo};
 use crate::ui::comum::{avatar, botao_icone, girador, item_painel, secao, sublinhado};
 use crate::ui::icone::{Icone, icone};
+
+/// Lado da foto no alto de "Dados do contato" (medido no WhatsApp Web).
+const FOTO_DADOS: f32 = 120.;
 
 /// Quantos membros sem foto conhecida o painel do grupo manda buscar.
 const FOTOS_DE_MEMBROS: usize = 50;
@@ -148,14 +151,23 @@ impl Zap {
         };
         let agora = Timestamp::now();
         let mut col = div().flex().flex_col().pb(px(40.));
-        // Cabeçalho com foto grande.
+        // Cabeçalho como no WhatsApp: foto de 120, nome, número e os botões redondos.
+        let tem_foto = foto.is_some();
+        let ampliar = FotoAmpliada {
+            jid: jid.clone(),
+            foto_id: c.foto_id.clone(),
+            nome: nome.clone(),
+            grupo: grupo.is_some(),
+        };
+        let botoes = self.botoes_dos_dados(&jid, grupo.is_some(), cx);
         col = col.child(
             div()
-                .py(px(28.))
+                .pt(px(20.))
+                .pb(px(24.))
+                .px(px(20.))
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(10.))
                 .child({
                     let clique = grupo
                         .as_ref()
@@ -166,11 +178,17 @@ impl Zap {
                         .id("foto-dados")
                         .group("foto-dados")
                         .relative()
-                        .size(px(200.))
+                        .size(px(FOTO_DADOS))
                         .rounded_full()
                         .overflow_hidden()
-                        .when(pode, |d| d.cursor_pointer())
-                        .child(avatar(&nome, foto, px(200.), grupo.is_some(), &t))
+                        .when(pode || tem_foto, |d| d.cursor_pointer())
+                        .child(avatar(&nome, foto, px(FOTO_DADOS), grupo.is_some(), &t))
+                        .when(!pode && tem_foto, |d| {
+                            d.on_click(cx.listener(move |z, _, _, cx| {
+                                z.foto_ampliada = Some(ampliar.clone());
+                                cx.notify();
+                            }))
+                        })
                         .when(pode, |d| {
                             d.child(
                                 div()
@@ -183,13 +201,13 @@ impl Zap {
                                     .flex_col()
                                     .items_center()
                                     .justify_center()
-                                    .gap(px(8.))
-                                    .text_size(px(13.))
+                                    .gap(px(4.))
+                                    .text_size(px(11.))
                                     .text_center()
                                     .text_color(gpui::white())
                                     .invisible()
                                     .group_hover("foto-dados", |d| d.visible())
-                                    .child(icone(Icone::Camera, px(26.), gpui::white()))
+                                    .child(icone(Icone::Camera, px(22.), gpui::white()))
                                     .child("MUDAR FOTO")
                                     .child("DO GRUPO"),
                             )
@@ -202,17 +220,26 @@ impl Zap {
                             )
                         })
                 })
-                .child(self.nome_do_grupo(&nome, grupo.as_ref(), cx))
+                .child(div().mt(px(10.)).max_w_full().child(self.nome_do_grupo(
+                    &nome,
+                    grupo.as_ref(),
+                    cx,
+                )))
                 .child(
-                    div().text_color(t.texto_secundario).child(match &grupo {
-                        Some(g) => format!("Grupo · {} membros", g.participantes.len()),
-                        None => contato
-                            .as_ref()
-                            .filter(|c| !c.numero.is_empty())
-                            .map(|c| format!("+{}", c.numero))
-                            .unwrap_or_else(|| format!("+{numero}")),
-                    }),
-                ),
+                    div()
+                        .mt(px(10.))
+                        .text_size(px(16.))
+                        .text_color(t.texto_secundario)
+                        .child(match &grupo {
+                            Some(g) => format!("Grupo · {} membros", g.participantes.len()),
+                            None => contato
+                                .as_ref()
+                                .filter(|c| !c.numero.is_empty())
+                                .map(|c| format!("+{}", c.numero))
+                                .unwrap_or_else(|| format!("+{numero}")),
+                        }),
+                )
+                .child(botoes),
         );
         // Recado ou descrição.
         if let Some(g) = &grupo {
@@ -751,8 +778,88 @@ impl Zap {
         }
     }
 
+    /// Os botões redondos sob o número: Ligar e Vídeo (só conversa direta) e Pesquisar.
+    fn botoes_dos_dados(&self, jid: &str, grupo: bool, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.tema.clone();
+        let botao = |id: &'static str, i: Icone, rotulo: &'static str| {
+            div()
+                .id(id)
+                .w(px(76.))
+                .h(px(72.))
+                .px(px(8.))
+                .rounded(px(8.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(8.))
+                .cursor_pointer()
+                .child(
+                    div()
+                        .w(px(60.))
+                        .h(px(48.))
+                        .rounded_full()
+                        .bg(t.fundo_chip)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icone(i, px(24.), t.texto)),
+                )
+                .child(div().text_size(px(12.)).text_color(t.texto).child(rotulo))
+        };
+        let direta = !grupo && (jid.ends_with("@s.whatsapp.net") || jid.ends_with("@lid"));
+        let pode_ligar = direta && !self.conta_de_agente() && self.chamada.is_none();
+        let j = jid.to_owned();
+        div()
+            .mt(px(8.))
+            .px(px(16.))
+            .flex()
+            .justify_center()
+            .when(pode_ligar, |d| {
+                d.child(
+                    botao("dados-ligar", Icone::Ligacoes, "Ligar")
+                        .on_click(cx.listener(move |z, _, _, cx| z.ligar_para(j.clone(), cx))),
+                )
+            })
+            .when(direta, |d| {
+                d.child(
+                    botao("dados-video", Icone::Video, "Vídeo").on_click(cx.listener(
+                        |z, _, _, cx| z.avisar("Chamada de vídeo ainda não é suportada aqui", cx),
+                    )),
+                )
+            })
+            .child(
+                botao("dados-pesquisar", Icone::Pesquisar, "Pesquisar").on_click(cx.listener(
+                    |z, _, w, cx| {
+                        z.painel = Some(Painel::Pesquisa);
+                        crate::ui::campo::focar(&z.painel_busca, w, cx);
+                        cx.notify();
+                    },
+                )),
+            )
+            .into_any_element()
+    }
+
     fn menu_foto_grupo(&mut self, posicao: Point<Pixels>, cx: &mut Context<Self>) {
-        let itens = vec![
+        let ver = self.aberta.as_ref().map(|a| a.jid.clone()).and_then(|jid| {
+            let c = self.conversa(&jid)?;
+            Some(FotoAmpliada {
+                nome: c.nome.clone(),
+                foto_id: c.foto_id.clone(),
+                jid,
+                grupo: true,
+            })
+        });
+        let mut itens = Vec::new();
+        if let Some(f) = ver {
+            itens.push(
+                ItemMenu::new("Ver foto", move |z, _, cx| {
+                    z.foto_ampliada = Some(f.clone());
+                    cx.notify();
+                })
+                .icone(Icone::Visualizar),
+            );
+        }
+        itens.extend([
             ItemMenu::new("Carregar foto", |z, w, cx| z.trocar_foto_grupo(w, cx))
                 .icone(Icone::Camera),
             ItemMenu::new("Remover foto", |z, _, cx| {
@@ -766,7 +873,7 @@ impl Zap {
                 )
             })
             .icone(Icone::Apagar),
-        ];
+        ]);
         self.menu = Some(Menu {
             posicao,
             itens,
@@ -822,7 +929,7 @@ impl Zap {
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(22.))
+                    .text_size(px(24.))
                     .text_center()
                     .child(nome.to_owned()),
             )

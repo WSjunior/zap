@@ -14,6 +14,34 @@ use crate::modelo::lista::iniciais;
 use crate::tema::{Tema, medida};
 use crate::ui::icone::{Icone, icone};
 
+/// Caixinha de marcar do WhatsApp: quadrado de 18 px com canto de 4, borda cinza; marcada, verde
+/// com o tique escuro.
+pub(crate) fn caixa_marcar(marcada: bool, t: &Tema) -> Div {
+    div()
+        .size(px(24.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .size(px(18.))
+                .rounded(px(4.))
+                .border(px(1.67))
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(marcada, |d| {
+                    d.bg(t.destaque).border_color(t.destaque).child(icone(
+                        Icone::Confirmar,
+                        px(14.),
+                        t.fundo_lista,
+                    ))
+                })
+                .when(!marcada, |d| d.border_color(t.borda_caixa)),
+        )
+}
+
 /// Botão redondo de 40 px com ícone de 24 px (lev. §8 Dimensões).
 pub(crate) fn botao_icone(id: impl Into<ElementId>, i: Icone, t: &Tema) -> Stateful<Div> {
     botao_icone_cor(id, i, t.texto_secundario, t)

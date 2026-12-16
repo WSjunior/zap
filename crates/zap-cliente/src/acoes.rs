@@ -424,23 +424,34 @@ impl Zap {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let busca = cx.new(|cx| CampoTexto::new("Pesquisar nome ou número", false, cx));
-        let sub = cx.subscribe_in(&busca, window, |z, _, e, _, cx| {
-            if matches!(e, EventoCampo::Mudou) {
-                cx.notify();
-            }
-            if matches!(e, EventoCampo::Cancelar) {
-                z.dialogo = None;
-                cx.notify();
-            }
-        });
-        self.assinaturas.push(sub);
+        let busca =
+            cx.new(|cx| CampoTexto::new("Pesquisar nome, número ou @nomedeusuário", false, cx));
+        let mensagem = cx.new(|cx| CampoTexto::new("Adicione uma mensagem", false, cx));
+        for campo in [&busca, &mensagem] {
+            let sub = cx.subscribe_in(campo, window, |z, campo, e, _, cx| match e {
+                EventoCampo::Mudou => cx.notify(),
+                EventoCampo::Cancelar => {
+                    z.dialogo = None;
+                    cx.notify();
+                }
+                // O Enter na mensagem envia, como o botão verde.
+                EventoCampo::Confirmar => {
+                    if matches!(&z.dialogo, Some(Dialogo::Encaminhar { mensagem, .. }) if mensagem == campo)
+                    {
+                        z.encaminhar(cx);
+                    }
+                }
+                _ => {}
+            });
+            self.assinaturas.push(sub);
+        }
         crate::ui::campo::focar(&busca, window, cx);
         self.menu = None;
         self.dialogo = Some(Dialogo::Encaminhar {
             conversa,
             ids,
             busca,
+            mensagem,
             escolhidos: Vec::new(),
         });
         cx.notify();
@@ -450,6 +461,7 @@ impl Zap {
         let Some(Dialogo::Encaminhar {
             conversa,
             ids,
+            mensagem,
             escolhidos,
             ..
         }) = self.dialogo.take()
@@ -459,23 +471,23 @@ impl Zap {
         if escolhidos.is_empty() {
             return;
         }
+        let texto = mensagem.read(cx).texto().to_owned();
         let n = escolhidos.len();
-        for id in ids {
-            let rota = format!(
-                "/api/conversas/{}/mensagens/{}/encaminhar",
-                codificar(&conversa),
-                codificar(&id)
-            );
-            self.acao(rota, json!({ "destinos": escolhidos }), cx);
-        }
         self.selecao = None;
-        self.avisar(
-            if n == 1 {
-                "Mensagem encaminhada".into()
-            } else {
-                format!("Encaminhada para {n} conversas")
-            },
+        self.chamar(
             cx,
+            move |s| crate::rotas::encaminhar(s, &conversa, &ids, &escolhidos, &texto),
+            move |z, r, cx| match r {
+                Ok(()) => z.avisar(
+                    if n == 1 {
+                        "Mensagem encaminhada".into()
+                    } else {
+                        format!("Encaminhada para {n} conversas")
+                    },
+                    cx,
+                ),
+                Err(e) => z.avisar(e.to_string(), cx),
+            },
         );
     }
 
@@ -574,6 +586,7 @@ impl Zap {
         menu.push(
             ItemMenu::new("Selecionar", move |z, _, cx| {
                 z.selecao = Some(ids.iter().cloned().collect());
+                z.encaminhando = false;
                 z.menu = None;
                 cx.notify();
             })
@@ -642,10 +655,15 @@ impl Zap {
             );
         }
         if !m.apagada && !chamada {
-            let (c, id) = (m.conversa.clone(), m.id.clone());
+            let id = m.id.clone();
             itens.push(
-                ItemMenu::new("Encaminhar", move |z, w, cx| {
-                    z.pedir_encaminhar(c.clone(), vec![id.clone()], w, cx)
+                // Como no WhatsApp: entra na seleção com a mensagem marcada; a seta da barra abre
+                // a lista de destinos.
+                ItemMenu::new("Encaminhar", move |z, _, cx| {
+                    z.selecao = Some(HashSet::from([id.clone()]));
+                    z.encaminhando = true;
+                    z.menu = None;
+                    cx.notify();
                 })
                 .icone(Icone::EncaminharMenu),
             );
@@ -677,6 +695,7 @@ impl Zap {
         itens.push(
             ItemMenu::new("Selecionar", move |z, _, cx| {
                 z.selecao = Some(HashSet::from([id.clone()]));
+                z.encaminhando = false;
                 z.menu = None;
                 cx.notify();
             })

@@ -10,7 +10,9 @@ use crate::api::ConversaExt;
 use crate::app::{Dialogo, Zap};
 use crate::modelo::lista::casa_busca;
 use crate::tema::{fonte, medida};
-use crate::ui::comum::{avatar, botao_icone, botao_texto, interruptor};
+use crate::ui::comum::{
+    avatar, botao_icone, botao_icone_cor, botao_texto, caixa_marcar, interruptor,
+};
 use crate::ui::icone::{Icone, icone};
 
 /// Opções do diálogo de mensagens temporárias, em segundos.
@@ -56,6 +58,9 @@ impl Zap {
         let mut camadas = Vec::new();
         if self.visualizador.is_some() {
             camadas.push(self.render_visualizador(window, cx));
+        }
+        if self.foto_ampliada.is_some() {
+            camadas.push(self.render_foto_ampliada(window, cx));
         }
         if let Some(v) = self.render_visualizador_status(window, cx) {
             camadas.push(v);
@@ -325,6 +330,289 @@ impl Zap {
             )
     }
 
+    /// "Encaminhar mensagem para", como no WhatsApp Web: caixa de 436 no alto, sem escurecer o
+    /// fundo; fechar e "Novo grupo" no cabeçalho, a busca com borda verde no foco, as conversas
+    /// com a caixinha à esquerda e, com alguém marcado, o rodapé com a mensagem opcional, os
+    /// nomes e o botão verde de enviar.
+    fn render_encaminhar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.tema.clone();
+        let Some(Dialogo::Encaminhar {
+            busca,
+            mensagem,
+            escolhidos,
+            ..
+        }) = self.dialogo.as_ref()
+        else {
+            return div().into_any_element();
+        };
+        let (busca, mensagem, escolhidos) = (busca.clone(), mensagem.clone(), escolhidos.clone());
+        let termo = busca.read(cx).texto().to_owned();
+        let focada = crate::ui::campo::focado(&busca, window, cx);
+        let candidatas: Vec<crate::api::Conversa> = self
+            .conversas
+            .iter()
+            .filter(|c| casa_busca(c, &termo) && !c.saiu)
+            .take(60)
+            .cloned()
+            .collect();
+        let mut lista = div()
+            .id("lista-encaminhar")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .bg(t.fundo_lista)
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .pt(px(30.))
+                    .pb(px(15.))
+                    .pl(px(26.))
+                    .text_size(px(14.))
+                    .text_color(t.texto_secundario)
+                    .child(if termo.trim().is_empty() {
+                        "Conversas recentes"
+                    } else {
+                        "Conversas"
+                    }),
+            );
+        for c in candidatas {
+            let marcado = escolhidos.contains(&c.jid);
+            let foto = self.foto(&c.jid, &c.foto_id, cx);
+            let jid = c.jid.clone();
+            let grupo_hover = SharedString::from(format!("enc-{}", c.jid));
+            lista = lista.child(
+                div()
+                    .id(SharedString::from(format!("enc-{}", c.jid)))
+                    .group(grupo_hover.clone())
+                    .relative()
+                    .h(px(72.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    // O realce é recuado 10 px de cada lado, com canto de 12.
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(px(10.))
+                            .right(px(10.))
+                            .rounded(px(12.))
+                            .when(marcado, |d| d.bg(t.fundo_item_ativo))
+                            .when(!marcado, |d| {
+                                d.group_hover(grupo_hover, |d| d.bg(t.fundo_item_hover))
+                            }),
+                    )
+                    .child(div().pl(px(26.)).child(caixa_marcar(marcado, &t)))
+                    .child(div().pl(px(28.)).pr(px(15.)).child(avatar(
+                        &c.nome,
+                        foto,
+                        px(49.),
+                        c.eh_grupo(),
+                        &t,
+                    )))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .pr(px(28.))
+                            .truncate()
+                            .text_size(px(16.))
+                            .child(c.nome.clone()),
+                    )
+                    .on_click(cx.listener(move |z, _, _, cx| {
+                        if let Some(Dialogo::Encaminhar { escolhidos, .. }) = z.dialogo.as_mut() {
+                            if let Some(i) = escolhidos.iter().position(|j| *j == jid) {
+                                escolhidos.remove(i);
+                            } else if escolhidos.len() < 5 {
+                                escolhidos.push(jid.clone());
+                            } else {
+                                z.avisar("Você pode encaminhar para até 5 conversas", cx);
+                            }
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        let cabecalho = div()
+            .h(px(59.))
+            .flex_none()
+            .pl(px(10.))
+            .pr(px(20.))
+            .rounded_t(px(18.))
+            .bg(t.fundo_lista)
+            .flex()
+            .items_center()
+            .child(
+                botao_icone_cor("fechar-encaminhar", Icone::Fechar, t.texto, &t).on_click(
+                    cx.listener(|z, _, _, cx| {
+                        z.dialogo = None;
+                        cx.notify();
+                    }),
+                ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .pl(px(8.))
+                    .truncate()
+                    .text_size(px(16.))
+                    .child("Encaminhar mensagem para"),
+            )
+            .child(
+                div()
+                    .id("encaminhar-novo-grupo")
+                    .h(px(32.))
+                    .px(px(16.))
+                    .flex_none()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(t.divisoria)
+                    .flex()
+                    .items_center()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.destaque)
+                    .cursor_pointer()
+                    .hover(|d| d.bg(t.fundo_item_hover))
+                    .child("Novo grupo")
+                    .on_click(cx.listener(|z, _, w, cx| {
+                        z.dialogo = None;
+                        z.selecao = None;
+                        z.ir_lateral(crate::app::Lateral::NovoGrupo, w, cx);
+                    })),
+            );
+        let pesquisa = div()
+            .h(px(48.))
+            .flex_none()
+            .px(px(20.))
+            .py(px(2.))
+            .bg(t.fundo_lista)
+            .child(
+                div()
+                    .h(px(40.))
+                    .pl(px(16.))
+                    .pr(px(14.))
+                    .rounded_full()
+                    .border(px(1.67))
+                    .when(focada, |d| d.bg(t.fundo_lista).border_color(t.destaque))
+                    .when(!focada, |d| {
+                        d.bg(t.fundo_busca).border_color(gpui::transparent_black())
+                    })
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(icone(Icone::Pesquisar, px(20.), t.texto_secundario))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(14.))
+                            .child(busca.clone()),
+                    )
+                    .when(!termo.is_empty(), |d| {
+                        d.child(crate::telas::lateral::limpar_busca(&busca, &t))
+                    }),
+            );
+        let rodape = (!escolhidos.is_empty()).then(|| {
+            let nomes: Vec<String> = escolhidos
+                .iter()
+                .map(|j| self.nome_da_conversa(j))
+                .collect();
+            div()
+                .flex_none()
+                .pl(px(24.))
+                .rounded_b(px(18.))
+                .bg(t.fundo_compositor)
+                .child(
+                    div().pt(px(16.)).pr(px(24.)).child(
+                        div()
+                            .h(px(47.))
+                            .px(px(12.))
+                            .rounded(px(22.))
+                            .bg(t.fundo_lista)
+                            .border_1()
+                            .border_color(t.divisoria)
+                            .flex()
+                            .items_center()
+                            .text_size(px(14.))
+                            .child(div().flex_1().min_w_0().child(mensagem.clone())),
+                    ),
+                )
+                .child(
+                    div()
+                        .h(px(62.))
+                        .pr(px(24.))
+                        .flex()
+                        .items_center()
+                        .gap(px(16.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(16.))
+                                .child(nomes.join(", ")),
+                        )
+                        .child(
+                            div()
+                                .id("enviar-encaminhar")
+                                .size(px(46.))
+                                .flex_none()
+                                .rounded_full()
+                                .bg(t.destaque)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .child(icone(Icone::Enviar, px(24.), t.texto_selo))
+                                .on_click(cx.listener(|z, _, _, cx| z.encaminhar(cx))),
+                        ),
+                )
+        });
+        // Sem véu escuro: o WhatsApp abre a caixa por cima da tela como está; o clique fora fecha.
+        div()
+            .id("veu")
+            .absolute()
+            .inset_0()
+            .flex()
+            .justify_center()
+            .pt(px(50.))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|z, _, _, cx| {
+                    cx.stop_propagation();
+                    z.dialogo = None;
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .id("dialogo")
+                    .w(px(436.))
+                    .h(px(606.))
+                    .max_h(gpui::relative(0.9))
+                    .rounded(px(18.))
+                    .bg(t.fundo_dialogo)
+                    .shadow_lg()
+                    .flex()
+                    .flex_col()
+                    .occlude()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|_, _, _, cx| cx.stop_propagation()),
+                    )
+                    .child(cabecalho)
+                    .child(pesquisa)
+                    .child(lista)
+                    .children(rodape),
+            )
+            .into_any_element()
+    }
+
     fn titulo(&self, texto: impl Into<SharedString>) -> impl IntoElement {
         div()
             .text_size(px(20.))
@@ -333,7 +621,7 @@ impl Zap {
             .child(texto.into())
     }
 
-    fn render_dialogo(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_dialogo(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = self.tema.clone();
         let Some(d) = self.dialogo.as_ref() else {
             return div().into_any_element();
@@ -541,85 +829,7 @@ impl Zap {
                     }));
                 self.moldura(px(420.), conteudo, cx)
             }
-            Dialogo::Encaminhar {
-                busca, escolhidos, ..
-            } => {
-                let busca = busca.clone();
-                let escolhidos = escolhidos.clone();
-                let termo = busca.read(cx).texto().to_owned();
-                let candidatas: Vec<crate::api::Conversa> = self
-                    .conversas
-                    .iter()
-                    .filter(|c| casa_busca(c, &termo) && !c.saiu)
-                    .take(60)
-                    .cloned()
-                    .collect();
-                let mut lista = div()
-                    .id("lista-encaminhar")
-                    .max_h(px(380.))
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col();
-                for c in candidatas {
-                    let marcado = escolhidos.contains(&c.jid);
-                    let foto = self.foto(&c.jid, &c.foto_id, cx);
-                    let jid = c.jid.clone();
-                    lista = lista.child(
-                        div()
-                            .id(SharedString::from(format!("enc-{}", c.jid)))
-                            .h(px(56.))
-                            .px(px(8.))
-                            .rounded(px(8.))
-                            .flex()
-                            .items_center()
-                            .gap(px(12.))
-                            .cursor_pointer()
-                            .hover(|d| d.bg(t.fundo_item_hover))
-                            .child(icone(
-                                if marcado {
-                                    Icone::CaixaMarcada
-                                } else {
-                                    Icone::Cancelar
-                                },
-                                px(20.),
-                                if marcado {
-                                    t.destaque
-                                } else {
-                                    t.texto_secundario
-                                },
-                            ))
-                            .child(avatar(&c.nome, foto, px(40.), c.eh_grupo(), &t))
-                            .child(div().flex_1().truncate().child(c.nome.clone()))
-                            .on_click(cx.listener(move |z, _, _, cx| {
-                                if let Some(Dialogo::Encaminhar { escolhidos, .. }) =
-                                    z.dialogo.as_mut()
-                                {
-                                    if let Some(i) = escolhidos.iter().position(|j| *j == jid) {
-                                        escolhidos.remove(i);
-                                    } else if escolhidos.len() < 5 {
-                                        escolhidos.push(jid.clone());
-                                    } else {
-                                        z.avisar("Você pode encaminhar para até 5 conversas", cx);
-                                    }
-                                }
-                                cx.notify();
-                            })),
-                    );
-                }
-                let conteudo = div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.))
-                    .child(self.titulo("Encaminhar mensagem para"))
-                    .child(crate::telas::lateral::caixa_busca(
-                        &busca,
-                        &t,
-                        termo.is_empty(),
-                    ))
-                    .child(lista)
-                    .child(self.botoes(cx, "Encaminhar", false, |z, _, cx| z.encaminhar(cx)));
-                self.moldura(medida::DIALOGO, conteudo, cx)
-            }
+            Dialogo::Encaminhar { .. } => self.render_encaminhar(window, cx),
             Dialogo::Enquete {
                 pergunta,
                 opcoes,

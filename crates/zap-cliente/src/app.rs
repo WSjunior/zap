@@ -216,6 +216,8 @@ pub(crate) enum Dialogo {
         conversa: String,
         ids: Vec<String>,
         busca: Entity<CampoTexto>,
+        /// O "Adicione uma mensagem", que vai depois do encaminhado.
+        mensagem: Entity<CampoTexto>,
         escolhidos: Vec<String>,
     },
     Enquete {
@@ -284,6 +286,15 @@ pub(crate) struct Visualizador {
     pub atual: usize,
     pub zoom: f32,
     pub tela_cheia: bool,
+}
+
+/// A foto de perfil ampliada: de quem é, para o cabeçalho e para buscar a imagem.
+#[derive(Clone)]
+pub(crate) struct FotoAmpliada {
+    pub jid: String,
+    pub foto_id: String,
+    pub nome: String,
+    pub grupo: bool,
 }
 
 /// Seleção de texto com o mouse dentro de um balão.
@@ -440,6 +451,8 @@ pub(crate) struct Zap {
     pub menu: Option<Menu>,
     pub dialogo: Option<Dialogo>,
     pub visualizador: Option<Visualizador>,
+    /// Foto do contato ou do grupo ampliada (clique na foto de "Dados do contato").
+    pub foto_ampliada: Option<FotoAmpliada>,
     /// O vídeo aberto no visualizador ou no status.
     pub video: Option<Tocador>,
     /// GIFs tocando nos balões, pela [`chave_midia`].
@@ -455,6 +468,8 @@ pub(crate) struct Zap {
     pub emoji_rolagem: gpui::UniformListScrollHandle,
     pub anexos: bool,
     pub selecao: Option<HashSet<String>>,
+    /// A seleção começou pelo "Encaminhar" do menu: a barra só oferece encaminhar.
+    pub encaminhando: bool,
     pub sugestoes_mencao: crate::modelo::mencao::Sugestoes,
     pub aviso: Option<(String, Instant)>,
     pub imagens: HashMap<String, Option<Arc<Image>>>,
@@ -589,6 +604,7 @@ impl Zap {
             menu: None,
             dialogo: None,
             visualizador: None,
+            foto_ampliada: None,
             video: None,
             gifs: HashMap::new(),
             tela_cheia: false,
@@ -599,6 +615,7 @@ impl Zap {
             emoji_rolagem: gpui::UniformListScrollHandle::new(),
             anexos: false,
             selecao: None,
+            encaminhando: false,
             sugestoes_mencao: crate::modelo::mencao::Sugestoes::default(),
             aviso: None,
             imagens: HashMap::new(),

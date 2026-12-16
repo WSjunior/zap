@@ -346,8 +346,9 @@ fn cartao(x: &wa::message::ContactMessage) -> CartaoContato {
     ler_vcard(&texto(&x.display_name), &texto(&x.vcard))
 }
 
-/// Nome, número do WhatsApp (`waid`) e telefone do cartão. O `waid` vem de terceiros: só um
-/// número de 6 a 15 dígitos vira número de WhatsApp.
+/// Nome, número do WhatsApp (`waid`), telefone e se é conta comercial (`X-WA-BIZ-NAME`, que o
+/// WhatsApp põe no cartão de empresa). O `waid` vem de terceiros: só um número de 6 a 15 dígitos
+/// vira número de WhatsApp.
 fn ler_vcard(nome: &str, vcard: &str) -> CartaoContato {
     let mut c = CartaoContato {
         nome: nome.to_owned(),
@@ -372,6 +373,7 @@ fn ler_vcard(nome: &str, vcard: &str) -> CartaoContato {
                     }
                 }
             }
+            "X-WA-BIZ-NAME" => c.empresa = true,
             _ => {}
         }
     }
@@ -801,9 +803,23 @@ mod tests {
                 nome: "Ana".to_owned(),
                 numero: "556211110000".to_owned(),
                 telefone: "+55 62 1111-0000".to_owned(),
+                empresa: false,
             }],
             "dados do contato"
         );
+    }
+
+    #[test]
+    fn contato_de_conta_comercial() {
+        let vcard = "BEGIN:VCARD\nVERSION:3.0\nN:;Loja;;;\nFN:Loja\nORG:Loja\nTEL;type=CELL;type=VOICE;waid=556233330000:+55 62 3333-0000\nX-WA-BIZ-NAME:Loja\nX-WA-BIZ-DESCRIPTION:Atendimento\nEND:VCARD";
+        let mut m = wa::Message::default();
+        m.contact_message = MessageField::some(contato_vcard("Loja", vcard));
+        let i = descrever(&bruto(&m)).expect("contato");
+        assert!(
+            i.contatos[0].empresa,
+            "X-WA-BIZ-NAME marca a conta comercial"
+        );
+        assert_eq!(i.contatos[0].numero, "556233330000");
     }
 
     #[test]

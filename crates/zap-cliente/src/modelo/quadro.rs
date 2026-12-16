@@ -22,7 +22,7 @@ pub(crate) enum Quadro {
 /// Largura e altura no balão. O que passa do limite é cortado pelo meio, e mídia pequena é
 /// ampliada. `legenda` é o número de caracteres do texto que vai embaixo.
 pub(crate) fn caixa(tipo: Quadro, largura: u32, altura: u32, legenda: usize) -> (f32, f32) {
-    let proporcao = (largura > 0 && altura > 0).then(|| largura as f32 / altura as f32);
+    let proporcao = (largura > 0 && altura > 0).then_some(largura as f32 / altura as f32);
     let Some(p) = proporcao else {
         return match tipo {
             Quadro::Foto | Quadro::Gif => (LADO, LADO),

@@ -186,6 +186,9 @@ pub struct CartaoContato {
     pub numero: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub telefone: String,
+    /// Conta comercial (o vCard traz `X-WA-BIZ-NAME`): o balão oferece "Mostrar empresa".
+    #[serde(skip_serializing_if = "omitir::falso")]
+    pub empresa: bool,
 }
 
 /// `{mensagens}`: mensagens de uma conversa e cartões de contato enviados.
