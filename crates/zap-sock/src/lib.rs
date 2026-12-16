@@ -1,4 +1,5 @@
-//! Cliente HTTP e SSE da API do zapPessoal pelo socket Unix da conta (camada 2).
+//! Cliente HTTP, SSE e do WebSocket do vídeo da API do zapPessoal pelo socket Unix da conta
+//! (camada 2).
 //!
 //! Usado pelo serviço pessoal para chamar o socket da conta dos agentes, pela CLI `zap`, pelo
 //! tray e pelo cliente GPUI. Os formatos vêm do `zap-api`.
@@ -54,6 +55,7 @@ mod falsos;
 mod http;
 mod sse;
 mod transporte;
+mod video;
 
 pub use cliente::{
     Cliente, EnvioMidia, FOLGA_ENVIO, PRAZO_ENVIO, PRAZO_ENVIO_MIDIA, PRAZO_PADRAO, codificar,
@@ -65,3 +67,4 @@ pub use contas::{
 };
 pub use erro::ErroSock;
 pub use escuta::{INTERVALO_RECONEXAO, Notificacao, Parada};
+pub use video::{ConexaoVideo, DoVideo, ESPERA_LEITURA, Encerrador, ParaVideo};

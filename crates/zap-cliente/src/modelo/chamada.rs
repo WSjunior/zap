@@ -1,5 +1,6 @@
-//! Ligações de voz na janela: a chamada da conta (evento `chamada`), o relógio da tela de chamada,
-//! a linha da ligação na conversa e as falas da transcrição.
+//! Ligações de voz e de vídeo na janela: a chamada da conta (evento `chamada`), o relógio do
+//! painel da chamada, a linha da ligação na conversa e as falas da transcrição. Os textos são os
+//! do WhatsApp Web.
 
 use jiff::tz::TimeZone;
 
@@ -27,6 +28,13 @@ pub(crate) struct ChamadaAtual {
     /// Quando o áudio conectou, em segundos Unix; zero antes disso.
     pub conectada_em: i64,
     pub mudo: bool,
+    /// Chamada de vídeo (desde a oferta, ou desde que um dos lados ligou a câmera).
+    pub video: bool,
+    /// A câmera desta conta está ligada.
+    pub camera: bool,
+    pub camera_do_outro: bool,
+    /// O outro lado pediu para passar a vídeo.
+    pub pedido_de_video: bool,
 }
 
 impl ChamadaAtual {
@@ -44,6 +52,10 @@ impl ChamadaAtual {
             com: estado.com.clone(),
             conectada_em: estado.conectada_em,
             mudo: estado.mudo,
+            video: estado.video,
+            camera: estado.camera,
+            camera_do_outro: estado.camera_do_outro,
+            pedido_de_video: estado.pedido_de_video,
         })
     }
 
@@ -52,37 +64,64 @@ impl ChamadaAtual {
         self.fase == Fase::EmChamada && self.conectada_em > 0
     }
 
-    /// O que vai embaixo do nome: "Chamada de voz", "Chamando…", "Conectando…" ou o relógio.
+    /// "Ligação de vídeo" ou "Ligação de voz".
+    pub(crate) fn tipo(&self) -> &'static str {
+        if self.video {
+            "Ligação de vídeo"
+        } else {
+            "Ligação de voz"
+        }
+    }
+
+    /// O que vai embaixo do nome: o tipo da ligação recebida, "Ligando...", "Conectando..." ou
+    /// o relógio.
     pub(crate) fn situacao(&self, agora: i64) -> String {
         match self.fase {
-            Fase::Tocando => "Chamada de voz".to_owned(),
-            Fase::Chamando => "Chamando…".to_owned(),
+            Fase::Tocando => self.tipo().to_owned(),
+            Fase::Chamando => "Ligando...".to_owned(),
             Fase::EmChamada if self.correndo() => relogio(agora - self.conectada_em),
-            Fase::EmChamada => "Conectando…".to_owned(),
+            Fase::EmChamada => "Conectando...".to_owned(),
         }
+    }
+
+    /// A câmera desta conta fica aberta na janela: ligada na chamada ou, na ligação de vídeo que
+    /// toca, a prévia antes de atender.
+    pub(crate) fn camera_na_janela(&self) -> bool {
+        self.camera || (self.video && self.fase == Fase::Tocando)
     }
 }
 
-/// O relógio da chamada: "02:14", e "1:02:03" a partir de uma hora.
+/// O relógio da chamada: "0:04", "2:14", e "1:02:03" a partir de uma hora.
 pub(crate) fn relogio(segundos: i64) -> String {
     let s = segundos.max(0);
     let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
     if h > 0 {
         format!("{h}:{m:02}:{s:02}")
     } else {
-        format!("{m:02}:{s:02}")
+        format!("{m}:{s:02}")
     }
 }
 
-/// A duração da linha na conversa: "45 s", "3 min", "1 h 5 min".
+/// A duração da linha na conversa: "34 segundos", "1 minuto", "1 hora e 5 minutos".
 pub(crate) fn duracao(segundos: i64) -> String {
+    let plural = |n: i64, um: &str, varios: &str| {
+        if n == 1 {
+            format!("1 {um}")
+        } else {
+            format!("{n} {varios}")
+        }
+    };
     let s = segundos.max(0);
     let (h, m) = (s / 3600, s / 60 % 60);
     match (h, m) {
-        (0, 0) => format!("{s} s"),
-        (0, m) => format!("{m} min"),
-        (h, 0) => format!("{h} h"),
-        (h, m) => format!("{h} h {m} min"),
+        (0, 0) => plural(s, "segundo", "segundos"),
+        (0, m) => plural(m, "minuto", "minutos"),
+        (h, 0) => plural(h, "hora", "horas"),
+        (h, m) => format!(
+            "{} e {}",
+            plural(h, "hora", "horas"),
+            plural(m, "minuto", "minutos")
+        ),
     }
 }
 
@@ -97,13 +136,16 @@ pub(crate) enum CorLigacao {
     Cinza,
 }
 
-/// A linha de uma ligação na conversa.
+/// A linha de uma ligação na conversa, como o balão do WhatsApp Web: o tipo em cima e o
+/// desfecho embaixo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LinhaChamada {
     pub titulo: String,
+    /// A duração da atendida ou o desfecho das outras.
+    pub detalhe: String,
+    /// Cor do ícone e do título: vermelho na perdida.
     pub cor: CorLigacao,
-    /// A duração da atendida; vazia nas outras.
-    pub duracao: String,
+    pub video: bool,
     /// Mostra "Ver transcrição".
     pub transcricao: bool,
 }
@@ -111,21 +153,35 @@ pub(crate) struct LinhaChamada {
 /// A linha da ligação `chamada`, feita (`de_mim`) ou recebida; na conta de agente, o título leva
 /// "· agente".
 pub(crate) fn linha(chamada: &ChamadaUI, de_mim: bool, agente: bool) -> LinhaChamada {
-    let (titulo, cor) = match chamada.situacao.as_str() {
-        "atendida" if agente => ("Chamada de voz · agente", CorLigacao::Verde),
-        "atendida" => ("Chamada de voz", CorLigacao::Verde),
-        "perdida" if de_mim => ("Chamada de voz não atendida", CorLigacao::Vermelho),
-        "perdida" => ("Chamada de voz perdida", CorLigacao::Vermelho),
-        _ => ("Chamada recusada", CorLigacao::Cinza),
+    let tipo = if chamada.video {
+        "Ligação de vídeo"
+    } else {
+        "Ligação de voz"
+    };
+    let (titulo, detalhe, cor) = match chamada.situacao.as_str() {
+        "atendida" if agente => (
+            format!("{tipo} · agente"),
+            duracao(chamada.duracao),
+            CorLigacao::Verde,
+        ),
+        "atendida" => (tipo.to_owned(), duracao(chamada.duracao), CorLigacao::Verde),
+        "perdida" if de_mim => (
+            tipo.to_owned(),
+            "Não atendida".to_owned(),
+            CorLigacao::Verde,
+        ),
+        "perdida" => (
+            format!("{tipo} perdida"),
+            "Clique para retornar a ligação".to_owned(),
+            CorLigacao::Vermelho,
+        ),
+        _ => (tipo.to_owned(), "Recusada".to_owned(), CorLigacao::Cinza),
     };
     LinhaChamada {
-        titulo: titulo.to_owned(),
+        titulo,
+        detalhe,
         cor,
-        duracao: if cor == CorLigacao::Verde {
-            duracao(chamada.duracao)
-        } else {
-            String::new()
-        },
+        video: chamada.video,
         transcricao: chamada.transcricao,
     }
 }
@@ -175,6 +231,7 @@ mod tests {
             de_mim: false,
             conectada_em,
             mudo: false,
+            ..EstadoChamada::default()
         }
     }
 
@@ -183,6 +240,7 @@ mod tests {
             situacao: situacao.to_owned(),
             duracao,
             transcricao,
+            video: false,
         }
     }
 
@@ -209,67 +267,104 @@ mod tests {
                 .expect("chamada")
                 .situacao(agora)
         };
-        assert_eq!(situacao("tocando", 0, 50), "Chamada de voz");
-        assert_eq!(situacao("chamando", 0, 50), "Chamando…");
-        assert_eq!(situacao("em_chamada", 0, 50), "Conectando…");
-        assert_eq!(situacao("em_chamada", 1000, 1134), "02:14");
+        assert_eq!(situacao("tocando", 0, 50), "Ligação de voz");
+        assert_eq!(situacao("chamando", 0, 50), "Ligando...");
+        assert_eq!(situacao("em_chamada", 0, 50), "Conectando...");
+        assert_eq!(situacao("em_chamada", 1000, 1004), "0:04");
+        let video = ChamadaAtual::do_estado(&EstadoChamada {
+            video: true,
+            ..estado("tocando", 0)
+        })
+        .expect("chamada");
+        assert_eq!(video.situacao(50), "Ligação de vídeo");
+    }
+
+    #[test]
+    fn tela_chamada_camera_na_janela() {
+        let chamada = |e: &str, video: bool, camera: bool| {
+            ChamadaAtual::do_estado(&EstadoChamada {
+                video,
+                camera,
+                ..estado(e, 0)
+            })
+            .expect("chamada")
+            .camera_na_janela()
+        };
+        assert!(chamada("tocando", true, false), "a prévia antes de atender");
+        assert!(
+            !chamada("tocando", false, false),
+            "a de voz não abre a câmera"
+        );
+        assert!(!chamada("em_chamada", true, false), "atendida sem câmera");
+        assert!(chamada("em_chamada", true, true));
+        assert!(chamada("chamando", true, true));
     }
 
     #[test]
     fn tela_chamada_relogio_e_duracao() {
-        assert_eq!(relogio(0), "00:00");
-        assert_eq!(relogio(134), "02:14");
+        assert_eq!(relogio(0), "0:00");
+        assert_eq!(relogio(134), "2:14");
         assert_eq!(relogio(3723), "1:02:03");
         assert_eq!(
             relogio(-5),
-            "00:00",
+            "0:00",
             "relógio do computador atrás do serviço"
         );
-        assert_eq!(duracao(45), "45 s");
-        assert_eq!(duracao(180), "3 min");
-        assert_eq!(duracao(199), "3 min");
-        assert_eq!(duracao(3900), "1 h 5 min");
-        assert_eq!(duracao(7200), "2 h");
+        assert_eq!(duracao(34), "34 segundos");
+        assert_eq!(duracao(1), "1 segundo");
+        assert_eq!(duracao(60), "1 minuto");
+        assert_eq!(duracao(199), "3 minutos");
+        assert_eq!(duracao(3900), "1 hora e 5 minutos");
+        assert_eq!(duracao(7200), "2 horas");
     }
 
     #[test]
     fn tela_chamada_linha_na_conversa() {
+        let resumo = |c: ChamadaUI, de_mim: bool, agente: bool| {
+            let l = linha(&c, de_mim, agente);
+            (l.titulo, l.detalhe, l.cor)
+        };
+        let texto = |t: &str, d: &str, c: CorLigacao| (t.to_owned(), d.to_owned(), c);
         assert_eq!(
-            linha(&chamada("atendida", 180, false), false, false),
-            LinhaChamada {
-                titulo: "Chamada de voz".to_owned(),
-                cor: CorLigacao::Verde,
-                duracao: "3 min".to_owned(),
-                transcricao: false,
-            }
+            resumo(chamada("atendida", 34, false), false, false),
+            texto("Ligação de voz", "34 segundos", CorLigacao::Verde)
         );
-        let perdida = linha(&chamada("perdida", 0, false), false, false);
         assert_eq!(
-            (
-                perdida.titulo.as_str(),
-                perdida.cor,
-                perdida.duracao.as_str()
-            ),
-            ("Chamada de voz perdida", CorLigacao::Vermelho, "")
+            resumo(chamada("perdida", 0, false), true, false),
+            texto("Ligação de voz", "Não atendida", CorLigacao::Verde)
         );
-        let sem_resposta = linha(&chamada("perdida", 0, false), true, false);
         assert_eq!(
-            (sem_resposta.titulo.as_str(), sem_resposta.cor),
-            ("Chamada de voz não atendida", CorLigacao::Vermelho)
+            resumo(chamada("perdida", 0, false), false, false),
+            texto(
+                "Ligação de voz perdida",
+                "Clique para retornar a ligação",
+                CorLigacao::Vermelho
+            )
         );
-        let recusada = linha(&chamada("recusada", 0, false), true, false);
         assert_eq!(
-            (recusada.titulo.as_str(), recusada.cor),
-            ("Chamada recusada", CorLigacao::Cinza)
+            resumo(chamada("recusada", 0, false), true, false),
+            texto("Ligação de voz", "Recusada", CorLigacao::Cinza)
         );
         let agente = linha(&chamada("atendida", 240, true), true, true);
         assert_eq!(
             (
                 agente.titulo.as_str(),
-                agente.duracao.as_str(),
+                agente.detalhe.as_str(),
                 agente.transcricao
             ),
-            ("Chamada de voz · agente", "4 min", true)
+            ("Ligação de voz · agente", "4 minutos", true)
+        );
+        let video = linha(
+            &ChamadaUI {
+                video: true,
+                ..chamada("perdida", 0, false)
+            },
+            true,
+            false,
+        );
+        assert_eq!(
+            (video.titulo.as_str(), video.video),
+            ("Ligação de vídeo", true)
         );
     }
 

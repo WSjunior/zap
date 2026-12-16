@@ -15,7 +15,9 @@ use zap_api::{EstadoChamada, Evento, MensagemUI, ResumoConversa};
 use zap_historico::ErroHistorico;
 use zap_regras::tray::{EstadoTray, deve_notificar, texto_notificacao, total_nao_lidas};
 
-use crate::avisos::{ACAO_ATENDER, ACAO_LIDA, ACAO_RECUSAR, Acao, Aviso, CORPO_CHAMADA};
+use crate::avisos::{
+    ACAO_ATENDER, ACAO_LIDA, ACAO_RECUSAR, Acao, Aviso, CORPO_CHAMADA, CORPO_CHAMADA_VIDEO,
+};
 use crate::icones::Icone;
 
 /// Intervalo mínimo entre duas leituras do histórico para o contador.
@@ -285,7 +287,12 @@ impl Nucleo {
         portas.notificar(Aviso {
             conversa: chamada.com.clone(),
             titulo,
-            corpo: CORPO_CHAMADA.to_owned(),
+            corpo: if chamada.video {
+                CORPO_CHAMADA_VIDEO
+            } else {
+                CORPO_CHAMADA
+            }
+            .to_owned(),
             com_lida: false,
             chamada: Some(chamada.id.clone()),
         });
@@ -1056,6 +1063,28 @@ mod tests {
                 com_lida: false,
                 chamada: Some("C1".to_owned()),
             }]
+        );
+    }
+
+    #[test]
+    fn aviso_chamada_de_video_diz_que_e_de_video() {
+        let mut portas = PortasFalsas::default();
+        let mut nucleo = com_ana(&mut portas);
+        let video = Entrada::Evento(Evento::Chamada(EstadoChamada {
+            estado: "tocando".to_owned(),
+            id: "C1".to_owned(),
+            com: ANA.to_owned(),
+            video: true,
+            ..EstadoChamada::default()
+        }));
+        nucleo.tratar(video, t0(), &mut portas);
+        assert_eq!(
+            portas
+                .avisos
+                .iter()
+                .map(|a| a.corpo.as_str())
+                .collect::<Vec<_>>(),
+            ["Chamada de vídeo · conta pessoal"]
         );
     }
 

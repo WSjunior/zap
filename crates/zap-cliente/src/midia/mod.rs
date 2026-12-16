@@ -1,7 +1,8 @@
-//! Arquivos de mídia no disco, áudio (reprodução e gravação) e vídeo.
+//! Arquivos de mídia no disco, áudio (reprodução e gravação), vídeo e o vídeo da chamada.
 
 pub(crate) mod area;
 pub(crate) mod audio;
+pub(crate) mod chamada;
 pub(crate) mod desfoque;
 pub(crate) mod video;
 

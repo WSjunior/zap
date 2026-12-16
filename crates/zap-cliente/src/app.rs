@@ -515,6 +515,14 @@ pub(crate) struct Zap {
     pub versao_chamada: u64,
     /// Redesenha a cada segundo enquanto o relógio da chamada corre.
     pub relogio_chamada: Option<Task<()>>,
+    /// O vídeo da chamada de vídeo em andamento: a conexão, a câmera e os quadros.
+    pub video_chamada: Option<crate::telas::chamada::VideoNaJanela>,
+    /// Na ligação de vídeo que toca, atende com a câmera ligada.
+    pub camera_ao_atender: bool,
+    /// O menu "Mais opções" do painel da chamada está aberto.
+    pub menu_chamada: bool,
+    /// O mouse está sobre o painel da chamada: mostra o nome e o tempo por cima do vídeo.
+    pub hover_chamada: bool,
     /// A transcrição de uma ligação, aberta por cima da conversa.
     pub transcricao: Option<crate::telas::chamada::TelaTranscricao>,
     /// Tela de conexão da conta, mostrada enquanto `estado.pareamento` existe.
@@ -645,6 +653,10 @@ impl Zap {
             chamada: None,
             versao_chamada: 0,
             relogio_chamada: None,
+            video_chamada: None,
+            camera_ao_atender: true,
+            menu_chamada: false,
+            hover_chamada: false,
             transcricao: None,
             conexao: crate::telas::conexao::TelaConexao::nova(window, cx),
             foco: cx.focus_handle(),

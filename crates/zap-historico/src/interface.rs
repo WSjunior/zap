@@ -339,7 +339,7 @@ pub(crate) fn consulta_mensagem() -> String {
 	SELECT m.seq, m.conversa, m.id, COALESCE(m.remetente, ''), {autor}, m.de_mim, m.em, m.tipo,
 		COALESCE(m.texto, ''), COALESCE(m.estado, ''), m.editada, m.apagada, COALESCE(m.cita_id, ''), m.bruto,
 		q.id, {autor_citada}, COALESCE(q.texto, ''), q.tipo, q.de_mim, q.apagada, m.favorita,
-		ch.situacao, ch.duracao, ch.transcricao IS NOT NULL
+		ch.situacao, ch.duracao, ch.transcricao IS NOT NULL, COALESCE(ch.video, 0)
 	FROM mensagens m
 	LEFT JOIN contatos ct ON ct.jid = m.remetente
 	LEFT JOIN contatos pn ON pn.jid = ct.numero || '@s.whatsapp.net'
@@ -398,6 +398,7 @@ fn ler_mensagem(l: &Row<'_>) -> rusqlite::Result<MensagemLida> {
             situacao,
             duracao: l.get(22)?,
             transcricao: l.get::<_, i64>(23)? == 1,
+            video: l.get::<_, i64>(24)? == 1,
         });
     }
     let mut mencionados = Vec::new();

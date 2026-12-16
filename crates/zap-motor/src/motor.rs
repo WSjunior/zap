@@ -29,7 +29,7 @@ use whatsapp_rust::{
 };
 
 use zap_motor_contrato::{
-    AlcaChamada, AlvoFoto, CanaisAudio, CategoriaPrivacidade, ColecaoAppState,
+    AlcaChamada, AlvoFoto, CanaisAudio, CanaisVideo, CategoriaPrivacidade, ColecaoAppState,
     ConfiguracaoPrivacidade, ConsultaFoto, EntradaGrupo, ErroMotor, EstadoConversa,
     GravadorDuravel, InfoCanal, InfoGrupo, InfoUsuario, MidiaBaixavel, MidiaEnviada,
     ModoRessincronizacao, Motor, MudancaParticipantes, ParLidTelefone, PedidoEnvio, Presenca,
@@ -38,7 +38,7 @@ use zap_motor_contrato::{
     async_trait,
 };
 
-use crate::chamadas::{AlcaWhatsApp, Ofertas};
+use crate::chamadas::{AlcaWhatsApp, Ofertas, pontas_de_video};
 use crate::contas::{
     categoria_do_motor, com_par_lid, configuracao_privacidade, consultar_bloqueio, info_canal,
     info_usuarios, resultado_numero, valor_privacidade,
@@ -1010,14 +1010,20 @@ impl Motor for MotorWhatsApp {
         &self,
         id: &str,
         audio: CanaisAudio,
+        video: Option<CanaisVideo>,
     ) -> Result<Box<dyn AlcaChamada>, ErroMotor> {
         let cliente = &self.cliente;
         self.ofertas
             .usar(id, |oferta| async move {
-                let resultado = cliente
-                    .voip()
+                let voip = cliente.voip();
+                let mut aceite = voip
                     .accept(&oferta)
-                    .audio_opus(audio.microfone, audio.alto_falante)
+                    .audio_opus(audio.microfone, audio.alto_falante);
+                if let Some(video) = video {
+                    let (fonte, tela) = pontas_de_video(video);
+                    aceite = aceite.video(fonte, tela);
+                }
+                let resultado = aceite
                     .start()
                     .await
                     .map(|chamada| {
@@ -1043,15 +1049,17 @@ impl Motor for MotorWhatsApp {
         &self,
         para: &Jid,
         audio: CanaisAudio,
+        video: Option<CanaisVideo>,
     ) -> Result<Box<dyn AlcaChamada>, ErroMotor> {
-        let chamada = self
-            .cliente
-            .voip()
+        let voip = self.cliente.voip();
+        let mut oferta = voip
             .call(para)
-            .audio_opus(audio.microfone, audio.alto_falante)
-            .start()
-            .await
-            .map_err(erro_chamada)?;
+            .audio_opus(audio.microfone, audio.alto_falante);
+        if let Some(video) = video {
+            let (fonte, tela) = pontas_de_video(video);
+            oferta = oferta.video(fonte, tela);
+        }
+        let chamada = oferta.start().await.map_err(erro_chamada)?;
         Ok(Box::new(AlcaWhatsApp::nova(chamada, true)))
     }
 }

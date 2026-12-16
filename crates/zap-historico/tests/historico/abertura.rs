@@ -36,8 +36,8 @@ fn banco_novo_tem_o_mesmo_esquema_do_banco_do_go_migrado() {
     assert!(converter_se_em_claro(&caminho, &CHAVE).expect("converter"));
     let migrado = Historico::abrir(&caminho, &CHAVE).expect("abrir migrado");
     assert_eq!(dump_do_esquema(&b.db), dump_do_esquema(&migrado));
-    assert_eq!(linha(&b.db, "PRAGMA user_version"), ["16"]);
-    assert_eq!(linha(&migrado, "PRAGMA user_version"), ["16"]);
+    assert_eq!(linha(&b.db, "PRAGMA user_version"), ["17"]);
+    assert_eq!(linha(&migrado, "PRAGMA user_version"), ["17"]);
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn migracao_de_banco_atual_nao_roda_nada() {
         ),
         ["0"]
     );
-    assert_eq!(linha(&db, "PRAGMA user_version"), ["16"]);
+    assert_eq!(linha(&db, "PRAGMA user_version"), ["17"]);
 }
 
 #[test]

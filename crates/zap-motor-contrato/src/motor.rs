@@ -12,7 +12,7 @@ use wacore_binary::Jid;
 use waproto::whatsapp as wa;
 
 use crate::app_state::{ColecaoAppState, ModoRessincronizacao, RelatorioSincronizacao, Silencio};
-use crate::chamada::{AlcaChamada, CanaisAudio};
+use crate::chamada::{AlcaChamada, CanaisAudio, CanaisVideo};
 use crate::conta::{
     CategoriaPrivacidade, ConfiguracaoPrivacidade, InfoCanal, InfoUsuario, ParLidTelefone,
     ResultadoNumero,
@@ -650,8 +650,9 @@ pub trait Motor: Send + Sync {
 
     // Chamadas.
 
-    /// Atende a chamada `id`, que está tocando, com voz em Opus.
-    /// Motor: `client.voip().accept(..).audio_opus(..).start()` (`src/client/voip.rs:479`).
+    /// Atende a chamada `id`, que está tocando, com voz em Opus e, com `video`, com a câmera
+    /// ligada (só numa oferta de vídeo).
+    /// Motor: `client.voip().accept(..).audio_opus(..).video(..).start()` (`src/client/voip.rs:479`).
     ///
     /// # Errors
     ///
@@ -660,6 +661,7 @@ pub trait Motor: Send + Sync {
         &self,
         id: &str,
         audio: CanaisAudio,
+        video: Option<CanaisVideo>,
     ) -> Result<Box<dyn AlcaChamada>, ErroMotor>;
 
     /// Recusa a chamada `id`, que está tocando. Sem motivo: a whatsapp-rust não manda "ocupado".
@@ -670,10 +672,10 @@ pub trait Motor: Send + Sync {
     /// A chamada não está mais tocando ou sem conexão.
     async fn recusar(&self, id: &str) -> Result<(), ErroMotor>;
 
-    /// Liga para `para` (voz 1:1, Opus). A alça volta assim que a oferta sai; o atendimento chega
+    /// Liga para `para` (1:1, voz em Opus e, com `video`, já com a câmera ligada). A alça volta assim que a oferta sai; o atendimento chega
     /// como [`crate::EventoChamada::Conectada`]. A whatsapp-rust não tem prazo de toque: quem liga
     /// desliga quando cansar de esperar.
-    /// Motor: `client.voip().call(..).audio_opus(..).start()` (`src/client/voip.rs:490`).
+    /// Motor: `client.voip().call(..).audio_opus(..).video(..).start()` (`src/client/voip.rs:490`).
     ///
     /// # Errors
     ///
@@ -682,6 +684,7 @@ pub trait Motor: Send + Sync {
         &self,
         para: &Jid,
         audio: CanaisAudio,
+        video: Option<CanaisVideo>,
     ) -> Result<Box<dyn AlcaChamada>, ErroMotor>;
 }
 

@@ -9,8 +9,8 @@ use zap_api::{EstadoChamada, Evento, ItemTranscricao};
 use zap_historico::{RegistroChamada, SituacaoChamada};
 use zap_motor_contrato::ErroMotor;
 use zap_motor_contrato::{
-    CanaisAudio, ChamadaRecebida, EventoMotor, MotivoFim, PEDACOS_NO_ALTO_FALANTE, ParLidTelefone,
-    async_trait,
+    CanaisAudio, ChamadaRecebida, EventoChamada, EventoMotor, MotivoFim, PEDACOS_NO_ALTO_FALANTE,
+    ParLidTelefone, async_trait,
 };
 use zap_servico::{
     Chamadas, Conta, Entrada, ErroChamada, PRAZO_ATENDER, PRAZO_TOQUE, PontaAudio, ResultadoLigacao,
@@ -430,6 +430,7 @@ async fn estado_chamada_transcricao_pela_rota() {
             em: EM,
             situacao: SituacaoChamada::Atendida,
             duracao: 40,
+            video: false,
         })
         .expect("registro");
     historico
@@ -562,4 +563,234 @@ async fn estado_chamada_a_ponta_sabe_do_fim_com_a_linha_ja_gravada() {
 
     assert_eq!(t.estado().await.estado, "encerrada");
     assert_eq!(*t.ponta.linhas_no_fim.lock().expect("trava"), [true]);
+}
+
+/// A chamada `id` de `de`, com vídeo, começa a tocar.
+async fn chegar_video(t: &Teste, id: &str, de: &str) {
+    let recebida = ChamadaRecebida {
+        em: EM,
+        video: true,
+        ..t.base.motor.chamar_entrada(id, jid(de))
+    };
+    t.chamadas
+        .receber(EventoMotor::ChamadaRecebida(recebida))
+        .await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn video_chamada_atendida_sem_camera_liga_a_camera_depois_e_fica_no_historico() {
+    let mut t = Teste::novo();
+    chegar_video(&t, "C1", MARCOS).await;
+    let tocando = t.estado().await;
+    assert_eq!(
+        (tocando.video, tocando.camera, tocando.camera_do_outro),
+        (true, false, true)
+    );
+
+    t.chamadas.atender("C1").await.expect("atender");
+    let atendida = t.estado().await;
+    assert_eq!((atendida.video, atendida.camera), (true, false));
+    let falsa = t.base.motor.chamada("C1").expect("chamada atendida");
+    assert!(falsa.video().is_none(), "atendida com a câmera desligada");
+
+    t.chamadas.camera(true).await.expect("ligar a câmera");
+    assert!(t.estado().await.camera);
+    assert!(falsa.video().is_some(), "a câmera chegou ao motor");
+
+    falsa.publicar(EventoChamada::VideoDoOutroLado(false));
+    assert!(!t.estado().await.camera_do_outro);
+
+    falsa.encerrar(MotivoFim::Desligou);
+    assert_eq!(t.estado().await.estado, "encerrada");
+    let linha = t
+        .base
+        .historico
+        .mensagem_por_id(MARCOS, "C1")
+        .expect("linha da chamada");
+    assert!(linha.chamada.expect("a linha é de chamada").video);
+}
+
+#[tokio::test(start_paused = true)]
+async fn video_chamada_atendida_com_camera_leva_a_camera_ao_motor() {
+    let mut t = Teste::novo();
+    chegar_video(&t, "C1", MARCOS).await;
+    t.estado().await;
+
+    t.chamadas.atender_com("C1", true).await.expect("atender");
+
+    assert!(t.estado().await.camera);
+    let falsa = t.base.motor.chamada("C1").expect("chamada atendida");
+    assert!(falsa.video().is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn video_chamada_de_voz_vira_video_pelo_pedido_do_outro_lado() {
+    let mut t = Teste::novo();
+    let ligacao = t.chamadas.ligar(MARCOS).await.expect("ligar");
+    assert!(!t.estado().await.video);
+    let falsa = t.base.motor.chamada(&ligacao.id).expect("chamada feita");
+    assert!(falsa.video().is_none(), "ligação de voz");
+
+    falsa.publicar(EventoChamada::PedidoDeVideo);
+    let pedido = t.estado().await;
+    assert_eq!((pedido.pedido_de_video, pedido.video), (true, false));
+
+    t.chamadas.camera(true).await.expect("aceitar o vídeo");
+    let aceito = t.estado().await;
+    assert_eq!(
+        (aceito.pedido_de_video, aceito.video, aceito.camera),
+        (false, true, true)
+    );
+    assert!(falsa.video().is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn video_chamada_feita_com_video_e_camera_desligada_no_meio() {
+    let mut t = Teste::novo();
+    let ligacao = t.chamadas.ligar_com(MARCOS, true).await.expect("ligar");
+    let chamando = t.estado().await;
+    assert_eq!((chamando.video, chamando.camera), (true, true));
+    let falsa = t.base.motor.chamada(&ligacao.id).expect("chamada feita");
+    assert!(falsa.video().is_some(), "a câmera vai junto da oferta");
+
+    t.chamadas.camera(false).await.expect("desligar a câmera");
+
+    let desligada = t.estado().await;
+    assert_eq!((desligada.video, desligada.camera), (true, false));
+    assert!(falsa.video().is_none());
+}
+
+#[tokio::test]
+async fn video_chamada_camera_sem_chamada_e_recusada() {
+    let t = Teste::novo();
+    assert!(matches!(
+        t.chamadas.camera(true).await,
+        Err(ErroChamada::SemChamada)
+    ));
+}
+
+/// A janela no WebSocket `/chamadas/video`, num socket de verdade (é o transporte do vídeo): a
+/// câmera vai ao motor, o vídeo do outro lado e o pedido de quadro-chave chegam à janela, uma
+/// janela por vez, e o fim da chamada fecha o WebSocket.
+#[tokio::test(start_paused = true)]
+async fn video_chamada_websocket_leva_a_camera_e_traz_o_video() {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use tokio::net::UnixStream;
+    use tokio_tungstenite::tungstenite::Message;
+    use zap_api::{desembrulhar_recebido, embrulhar_camera};
+    use zap_motor_contrato::QuadroRecebido;
+    use zap_servico::{Escuta, travar_instancia};
+
+    const TETO: Duration = Duration::from_secs(5);
+    let t = Teste::novo();
+    let chamadas = t.chamadas.clone();
+    let mut rotas = AmbienteRotas::sobre(t.base, Conta::principal(), |api, _, _| api)
+        .com_chamadas(chamadas.clone(), true);
+    let servidor = rotas.servidor();
+    let pasta = tempfile::tempdir().expect("pasta do socket");
+    let socket = pasta.path().join("zap.sock");
+    let trava = travar_instancia(pasta.path()).expect("trava");
+    let escuta = Escuta::abrir(&socket, &trava).await.expect("escuta");
+    let (parar, encerrar) = tokio::sync::oneshot::channel::<()>();
+    let tarefa = tokio::spawn(async move {
+        let _trava = trava;
+        servidor
+            .servir(escuta, async move {
+                let _ = encerrar.await;
+            })
+            .await
+    });
+    let conectar = || async {
+        let stream = UnixStream::connect(&socket).await.expect("socket");
+        tokio_tungstenite::client_async("ws://zap/chamadas/video", stream).await
+    };
+
+    assert!(conectar().await.is_err(), "sem chamada de vídeo, 409");
+    let ligacao = chamadas.ligar_com(MARCOS, true).await.expect("ligar");
+    let falsa = rotas.motor().chamada(&ligacao.id).expect("chamada feita");
+    let (mut janela, _) = conectar().await.expect("WebSocket do vídeo");
+    assert!(conectar().await.is_err(), "uma janela por vez");
+
+    // A janela que chega pede um quadro-chave ao outro lado.
+    tokio::time::timeout(TETO, async {
+        while falsa.pedidos_de_quadro_chave() == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("quadro-chave pedido ao conectar");
+
+    let video = falsa.video().expect("câmera ligada");
+    janela
+        .send(Message::Binary(
+            embrulhar_camera(4500, b"\0\0\0\x01AU").into(),
+        ))
+        .await
+        .expect("câmera");
+    let quadro = tokio::time::timeout(TETO, video.camera.recv())
+        .await
+        .expect("o quadro chega ao motor")
+        .expect("canal da câmera");
+    assert_eq!(
+        (quadro.tempo, quadro.dados.as_slice()),
+        (4500, &b"\0\0\0\x01AU"[..])
+    );
+
+    video
+        .tela
+        .send(QuadroRecebido {
+            dados: b"\0\0\0\x01OUTRO".to_vec(),
+            chave: true,
+            orientacao: 2,
+        })
+        .await
+        .expect("tela");
+    let recebido = match tokio::time::timeout(TETO, janela.next())
+        .await
+        .expect("vídeo")
+    {
+        Some(Ok(Message::Binary(dados))) => dados,
+        outro => panic!("esperava vídeo: {outro:?}"),
+    };
+    assert_eq!(
+        desembrulhar_recebido(&recebido),
+        Some((true, 2, &b"\0\0\0\x01OUTRO"[..]))
+    );
+
+    falsa.publicar(EventoChamada::QuadroChave);
+    match tokio::time::timeout(TETO, janela.next())
+        .await
+        .expect("aviso")
+    {
+        Some(Ok(Message::Text(texto))) => assert_eq!(texto.as_str(), r#"{"quadroChave":true}"#),
+        outro => panic!("esperava o pedido de quadro-chave: {outro:?}"),
+    }
+    janela
+        .send(Message::Text(r#"{"pedirQuadroChave":true}"#.into()))
+        .await
+        .expect("pedido da janela");
+    tokio::time::timeout(TETO, async {
+        while falsa.pedidos_de_quadro_chave() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("o pedido da janela chega ao outro lado");
+
+    falsa.encerrar(MotivoFim::Desligou);
+    loop {
+        match tokio::time::timeout(TETO, janela.next())
+            .await
+            .expect("fim")
+        {
+            Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+            Some(Ok(_)) => {}
+        }
+    }
+    parar.send(()).expect("servidor vivo");
+    tokio::time::timeout(TETO, tarefa)
+        .await
+        .expect("o servidor encerra")
+        .expect("tarefa do servidor")
+        .expect("servir sem erro");
 }

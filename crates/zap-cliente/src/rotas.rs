@@ -31,12 +31,14 @@ pub(crate) fn agente(t: &impl Transporte) -> Resultado<PainelAgente> {
     })
 }
 
-/// `POST /chamadas/ligar`: liga para a conversa direta `para` e devolve o ID da chamada.
-pub(crate) fn ligar(t: &impl Transporte, para: &str) -> Resultado<String> {
+/// `POST /chamadas/ligar`: liga para a conversa direta `para` (com `video`, já com a câmera) e
+/// devolve o ID da chamada.
+pub(crate) fn ligar(t: &impl Transporte, para: &str, video: bool) -> Resultado<String> {
     let CorpoChamada { id } = t.enviar(
         "/chamadas/ligar",
         &CorpoLigar {
             para: para.to_owned(),
+            video,
         },
     )?;
     Ok(id)
@@ -265,12 +267,21 @@ mod testes {
     #[test]
     fn tela_chamada_ligar_manda_a_conversa_e_devolve_o_id() {
         let t = TransporteFalso::default();
-        t.responde("POST /chamadas/ligar", r#"{"id":"SAIDA1"}"#);
+        t.responde("POST /chamadas/ligar", r#"{"id":"SAIDA1"}"#)
+            .responde("POST /chamadas/ligar", r#"{"id":"SAIDA2"}"#);
 
-        assert_eq!(ligar(&t, "5511900000001@s.whatsapp.net").unwrap(), "SAIDA1");
+        assert_eq!(
+            ligar(&t, "5511900000001@s.whatsapp.net", false).unwrap(),
+            "SAIDA1"
+        );
+        ligar(&t, "5511900000001@s.whatsapp.net", true).unwrap();
         assert_eq!(
             t.chamadas()[0].corpo,
             Some(json!({"para": "5511900000001@s.whatsapp.net"}))
+        );
+        assert_eq!(
+            t.chamadas()[1].corpo,
+            Some(json!({"para": "5511900000001@s.whatsapp.net", "video": true}))
         );
 
         let t = TransporteFalso::default();
@@ -280,7 +291,7 @@ mod testes {
             "já há uma chamada em andamento",
         );
         assert_eq!(
-            ligar(&t, "5511900000001@s.whatsapp.net")
+            ligar(&t, "5511900000001@s.whatsapp.net", false)
                 .unwrap_err()
                 .codigo(),
             Some(409)

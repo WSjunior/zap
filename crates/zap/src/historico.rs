@@ -320,6 +320,7 @@ mod tests {
                 em: 200,
                 situacao: zap_historico::SituacaoChamada::Atendida,
                 duracao: 42,
+                video: false,
             })
             .expect("chamada");
         let fala = zap_api::ItemTranscricao {

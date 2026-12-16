@@ -41,7 +41,11 @@ pub use agente::{
     CorpoEnviarAgente, CorpoIniciar, EntradaAgente, EscolhaAprovacao, HistoricoMensagens,
 };
 pub use automacao::{Automacao, EstadoAgente, EstadoAutomacao, OcorrenciaAgente};
-pub use chamadas::{CorpoChamada, CorpoLigar, CorpoMudo, EstadoChamada, TranscricaoChamada};
+pub use chamadas::{
+    AvisoVideo, CorpoAtender, CorpoCamera, CorpoChamada, CorpoLigar, CorpoMudo, EstadoChamada,
+    QUADROS_POR_SEGUNDO, TranscricaoChamada, desembrulhar_camera, desembrulhar_recebido,
+    embrulhar_camera, embrulhar_recebido,
+};
 pub use comum::{CorpoConversa, Erro, RespostaOk, SoJid};
 pub use conta::{
     Armazenamento, CodigoPareamento, CorpoTelefone, DefinirAnonimo, EstadoConexao,

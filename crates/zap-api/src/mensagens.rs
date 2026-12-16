@@ -49,7 +49,7 @@ pub struct MensagemUI {
     pub chamada: Option<ChamadaUI>,
 }
 
-/// Uma ligação de voz, como a linha da conversa mostra.
+/// Uma ligação de voz ou de vídeo, como a linha da conversa mostra.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ChamadaUI {
@@ -60,6 +60,9 @@ pub struct ChamadaUI {
     /// Há transcrição guardada (só nas ligações de agente).
     #[serde(skip_serializing_if = "omitir::falso")]
     pub transcricao: bool,
+    /// Ligação de vídeo.
+    #[serde(skip_serializing_if = "omitir::falso")]
+    pub video: bool,
 }
 
 /// Uma fala da transcrição de uma ligação de agente, como a ponte de agente manda.

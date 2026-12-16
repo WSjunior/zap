@@ -325,7 +325,10 @@ async fn chamada_entrada_atendida_liga_o_audio_e_grava_mudo_e_desligar() {
     assert_eq!(recebida.de, contato());
     let (canais, microfone, alto_falante) = canais_de_teste();
 
-    let alca = falso.atender("CHAMADA1", canais).await.expect("atender");
+    let alca = falso
+        .atender("CHAMADA1", canais, None)
+        .await
+        .expect("atender");
     let chamada = falso.chamada("CHAMADA1").expect("chamada registrada");
     assert!(!chamada.saida());
     assert_eq!(chamada.com(), &contato());
@@ -366,7 +369,7 @@ async fn chamada_entrada_que_nao_toca_nao_atende_nem_recusa() {
     let (canais, _microfone, _alto) = canais_de_teste();
 
     assert!(matches!(
-        falso.atender("NENHUMA", canais).await,
+        falso.atender("NENHUMA", canais, None).await,
         Err(ErroMotor::PedidoInvalido(_))
     ));
     assert!(matches!(
@@ -383,7 +386,7 @@ async fn chamada_entrada_recusada_para_de_tocar() {
     falso.recusar("CHAMADA1").await.expect("recusar");
 
     let (canais, _microfone, _alto) = canais_de_teste();
-    assert!(falso.atender("CHAMADA1", canais).await.is_err());
+    assert!(falso.atender("CHAMADA1", canais, None).await.is_err());
     assert!(falso.chamada("CHAMADA1").is_none());
 }
 
@@ -395,7 +398,7 @@ async fn chamada_entrada_com_falha_programada_no_atender_devolve_o_erro() {
     let (canais, _microfone, _alto) = canais_de_teste();
 
     assert!(matches!(
-        falso.atender("CHAMADA1", canais).await,
+        falso.atender("CHAMADA1", canais, None).await,
         Err(ErroMotor::Desconectado)
     ));
     falso
@@ -411,7 +414,7 @@ async fn chamada_saida_ganha_id_em_sequencia_e_acaba_do_outro_lado() {
     let falso = MotorFalso::default();
     let (canais, _microfone, _alto) = canais_de_teste();
 
-    let alca = falso.ligar(&contato(), canais).await.expect("ligar");
+    let alca = falso.ligar(&contato(), canais, None).await.expect("ligar");
     assert_eq!(alca.id(), "SAIDA1");
     let chamada = falso.ultima_chamada().expect("chamada registrada");
     assert!(chamada.saida());
@@ -425,4 +428,65 @@ async fn chamada_saida_ganha_id_em_sequencia_e_acaba_do_outro_lado() {
     );
     assert!(alca.eventos().recv().await.is_err(), "um fim só");
     assert!(!chamada.desligada(), "quem acabou foi o outro lado");
+}
+
+fn video_de_teste() -> (
+    zap_motor_contrato::CanaisVideo,
+    async_channel::Sender<zap_motor_contrato::QuadroCamera>,
+    async_channel::Receiver<zap_motor_contrato::QuadroRecebido>,
+) {
+    let (camera_tx, camera_rx) = async_channel::bounded(4);
+    let (tela_tx, tela_rx) = async_channel::bounded(4);
+    let video = zap_motor_contrato::CanaisVideo {
+        camera: camera_rx,
+        quadros_por_segundo: 20,
+        tela: tela_tx,
+    };
+    (video, camera_tx, tela_rx)
+}
+
+#[tokio::test]
+async fn chamada_de_video_leva_a_camera_liga_desliga_e_conta_quadros_chave() {
+    use zap_motor_contrato::{EventoChamada, QuadroCamera, QuadroRecebido};
+
+    let falso = MotorFalso::default();
+    falso.chamar_entrada("CHAMADA1", contato());
+    let (canais, _microfone, _alto_falante) = canais_de_teste();
+    let (video, camera, tela) = video_de_teste();
+
+    let alca = falso
+        .atender("CHAMADA1", canais, Some(video))
+        .await
+        .expect("atender");
+    let chamada = falso.chamada("CHAMADA1").expect("chamada registrada");
+    let quadro = QuadroCamera {
+        dados: vec![0, 0, 0, 1, 0x65],
+        tempo: 4500,
+    };
+    camera.send(quadro.clone()).await.expect("câmera");
+    let levado = chamada.video().expect("câmera ligada");
+    assert_eq!(levado.camera.recv().await.expect("quadro"), quadro);
+    let recebido = QuadroRecebido {
+        dados: vec![0, 0, 0, 1, 0x67],
+        chave: true,
+        orientacao: 1,
+    };
+    levado.tela.send(recebido.clone()).await.expect("tela");
+    assert_eq!(tela.recv().await.expect("quadro do outro lado"), recebido);
+
+    alca.desligar_camera().await.expect("desligar câmera");
+    assert!(chamada.video().is_none());
+    let (de_novo, _, _) = video_de_teste();
+    alca.ligar_camera(de_novo).await.expect("ligar câmera");
+    assert!(chamada.video().is_some());
+
+    alca.pedir_quadro_chave();
+    alca.pedir_quadro_chave();
+    assert_eq!(chamada.pedidos_de_quadro_chave(), 2);
+
+    chamada.publicar(EventoChamada::VideoDoOutroLado(false));
+    assert_eq!(
+        alca.eventos().recv().await.expect("evento"),
+        EventoChamada::VideoDoOutroLado(false)
+    );
 }

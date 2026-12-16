@@ -314,6 +314,14 @@ def gerar():
               '17.7,13.7C17.7,14.9 16.9,15.6 15.7,15.6C14.8,15.6 14.1,15.2 13.7,14.4', 1.45),
         linha(15.7, 6.9, 15.7, 17, 1.4),
     ])
+    # ligação de vídeo feita e recebida: a câmera cheia com a seta vazada no corpo
+    corpo = cheio('M4.4,5.2H14.6A2.2,2.2 0 0 1 16.8,7.4V16.6A2.2,2.2 0 0 1 14.6,18.8H4.4'
+                  'A2.2,2.2 0 0 1 2.2,16.6V7.4A2.2,2.2 0 0 1 4.4,5.2Z')
+    lente = cheio('M17.8,10.2L21.2,7.6Q22,7.1 22,8V16Q22,16.9 21.2,16.4L17.8,13.8Z')
+    z['zp-ligacao-video-feita'] = svg([corpo, lente], [
+        traco('M6.2,15.4L12.4,9.2', 1.9, '#000'), traco('M8.4,9.2H12.4V13.2', 1.9, '#000')])
+    z['zp-ligacao-video-recebida'] = svg([corpo, lente], [
+        traco('M12.4,9.2L6.2,15.4', 1.9, '#000'), traco('M6.2,11.4V15.4H10.2', 1.9, '#000')])
     return z
 
 

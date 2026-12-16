@@ -9,12 +9,12 @@ use rusqlite::Connection;
 use crate::erro::ErroHistorico;
 
 /// Versão gravada em `PRAGMA user_version` depois das migrações.
-pub(crate) const VERSAO_ESQUEMA: i64 = 16;
+pub(crate) const VERSAO_ESQUEMA: i64 = 17;
 
 /// As migrações na ordem: a posição `i` leva o banco da versão `i` para a `i + 1`.
-pub(crate) const MIGRACOES: [&str; 16] = [
+pub(crate) const MIGRACOES: [&str; 17] = [
     DDL_V1, DDL_V2, DDL_V3, DDL_V4, DDL_V5, DDL_V6, DDL_V7, DDL_V8, DDL_V9, DDL_V10, DDL_V11,
-    DDL_V12, DDL_V13, DDL_V14, DDL_V15, DDL_V16,
+    DDL_V12, DDL_V13, DDL_V14, DDL_V15, DDL_V16, DDL_V17,
 ];
 
 const DDL_V1: &str = r#"
@@ -346,6 +346,9 @@ END;
 /// ficar lida quando todos leram.
 const DDL_V16: &str = r#"ALTER TABLE conversas ADD COLUMN membros INTEGER NOT NULL DEFAULT 0;"#;
 
+/// v17: a ligação foi de vídeo.
+const DDL_V17: &str = r#"ALTER TABLE chamadas ADD COLUMN video INTEGER NOT NULL DEFAULT 0;"#;
+
 /// Cria ou atualiza o esquema conforme o `PRAGMA user_version`, numa transação só. Banco já na
 /// versão atual (ou mais nova) não roda nada.
 pub(crate) fn migrar(conexao: &Connection) -> Result<(), ErroHistorico> {
@@ -417,7 +420,7 @@ mod tests {
              INSERT INTO mensagens (conversa, id, remetente, de_mim, em, tipo, texto) VALUES ('g1@g.us', 'A1', 'x@s.whatsapp.net', 0, 500, 'texto', 'viagem de férias');",
         );
         let db = abrir(&caminho);
-        assert_eq!(primeira(&db, "PRAGMA user_version"), ["16"]);
+        assert_eq!(primeira(&db, "PRAGMA user_version"), ["17"]);
         assert_eq!(
             primeira(
                 &db,
@@ -498,7 +501,7 @@ mod tests {
                ('5511900000001@s.whatsapp.net', 'texto', 'Aviso', 'unico', 'agentes');",
         );
         let db = abrir(&caminho);
-        assert_eq!(primeira(&db, "PRAGMA user_version"), ["16"]);
+        assert_eq!(primeira(&db, "PRAGMA user_version"), ["17"]);
         let fila = db
             .consultar(
                 "SELECT seq, estado, gateway, solicitante FROM agente_entradas ORDER BY seq",
@@ -554,11 +557,28 @@ mod tests {
                ('5511900000001@s.whatsapp.net', 'D1', '5511900000001@s.whatsapp.net', 0, 100, 'texto', 'oi');",
         );
         let db = abrir(&caminho);
-        assert_eq!(primeira(&db, "PRAGMA user_version"), ["16"]);
+        assert_eq!(primeira(&db, "PRAGMA user_version"), ["17"]);
         assert_eq!(primeira(&db, "SELECT count(*) FROM chamadas"), ["0"]);
         assert_eq!(
             primeira(&db, "SELECT id, texto FROM mensagens"),
             ["D1", "oi"]
+        );
+    }
+
+    /// v17: as chamadas que já existiam ficam de voz.
+    #[test]
+    fn registro_chamada_migracao_v17_marca_as_antigas_como_voz() {
+        let (_pasta, caminho) = banco_antigo(
+            &MIGRACOES[..16],
+            16,
+            "INSERT INTO chamadas (conversa, id, situacao, duracao) VALUES
+               ('5511900000001@s.whatsapp.net', 'C1', 'atendida', 30);",
+        );
+        let db = abrir(&caminho);
+        assert_eq!(primeira(&db, "PRAGMA user_version"), ["17"]);
+        assert_eq!(
+            primeira(&db, "SELECT id, situacao, duracao, video FROM chamadas"),
+            ["C1", "atendida", "30", "0"]
         );
     }
 }

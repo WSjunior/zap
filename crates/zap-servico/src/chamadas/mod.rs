@@ -1,4 +1,4 @@
-//! Ligações de voz da conta: o estado da chamada, os prazos e o registro no histórico.
+//! Ligações de voz e de vídeo da conta: o estado da chamada, os prazos e o registro no histórico.
 //!
 //! Cada conta tem uma chamada por vez ([`Chamadas`]). Quem cuida do áudio é a [`PontaAudio`]: a
 //! placa de som na conta pessoal e a ponte com o agente na conta de agente. Ela também decide o
@@ -18,8 +18,12 @@
 //!
 //! Cada mudança sai no evento `chamada` ([`EstadoChamada`]), e a chamada que acaba vira uma linha
 //! da conversa ([`zap_historico::RegistroChamada`]), publicada como `mensagem`.
+//!
+//! O vídeo (só nas contas de pessoa) passa pela [`video::PonteVideo`] da chamada, que a janela
+//! alcança pelo WebSocket `/chamadas/video`.
 
 mod rotas;
+mod video;
 
 use std::collections::HashSet;
 use std::future::Future;
@@ -43,7 +47,9 @@ use crate::gravador::travar;
 use crate::servico::Servico;
 use crate::servidor::Servidor;
 
-pub(crate) use rotas::{ROTA_LIGAR, ROTAS_CHAMADAS};
+pub(crate) use rotas::{ROTAS_CHAMADAS, ROTAS_DE_PESSOA};
+
+use video::PonteVideo;
 
 /// Quanto uma chamada recebida toca aqui antes de virar perdida.
 pub const PRAZO_TOQUE: Duration = Duration::from_secs(45);
@@ -197,6 +203,13 @@ struct Ativa {
     conectada: Option<(Instant, i64)>,
     mudo: bool,
     resultado: Option<oneshot::Sender<ResultadoLigacao>>,
+    /// Chamada de vídeo (oferta com vídeo, ligada com vídeo ou passada a vídeo).
+    video: bool,
+    camera: bool,
+    camera_do_outro: bool,
+    pedido_de_video: bool,
+    /// O vídeo entre o motor e a janela, desde que a chamada é de vídeo.
+    ponte: Option<Arc<PonteVideo>>,
 }
 
 impl Ativa {
@@ -213,7 +226,17 @@ impl Ativa {
             conectada: None,
             mudo: false,
             resultado: None,
+            video: false,
+            camera: false,
+            camera_do_outro: false,
+            pedido_de_video: false,
+            ponte: None,
         }
+    }
+
+    /// A ponte do vídeo, criada na primeira vez que a chamada precisa dela.
+    fn ponte(&mut self) -> Arc<PonteVideo> {
+        Arc::clone(self.ponte.get_or_insert_with(PonteVideo::nova))
     }
 
     /// Tocando aqui, com ou sem pedido em curso.
@@ -239,6 +262,10 @@ impl Ativa {
             de_mim: self.de_mim,
             conectada_em: self.conectada.map_or(0, |(_, em)| em),
             mudo: self.mudo,
+            video: self.video,
+            camera: self.camera,
+            camera_do_outro: self.camera_do_outro,
+            pedido_de_video: self.pedido_de_video,
         }
     }
 }
@@ -287,19 +314,29 @@ impl Chamadas {
         }
     }
 
-    /// Atende a chamada `id`, que está tocando.
+    /// Atende a chamada `id`, que está tocando; numa de vídeo, com a câmera desligada.
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Chamadas::atender_com`].
+    pub async fn atender(&self, id: &str) -> Result<(), ErroChamada> {
+        self.atender_com(id, false).await
+    }
+
+    /// Atende a chamada `id`, que está tocando. Numa chamada de vídeo, o vídeo do outro lado chega
+    /// sempre, e `camera` diz se a desta conta já começa ligada.
     ///
     /// # Errors
     ///
     /// [`ErroChamada::NaoTocando`], [`ErroChamada::SemAudio`] (e a chamada é recusada) e
     /// [`ErroChamada::Motor`] (e ela continua tocando).
-    pub async fn atender(&self, id: &str) -> Result<(), ErroChamada> {
+    pub async fn atender_com(&self, id: &str, camera: bool) -> Result<(), ErroChamada> {
         let (chamadas, id) = (self.clone(), id.to_owned());
-        separado(async move { chamadas.atender_agora(&id).await }).await
+        separado(async move { chamadas.atender_agora(&id, camera).await }).await
     }
 
-    async fn atender_agora(&self, id: &str) -> Result<(), ErroChamada> {
-        let com = self.pedir(id)?;
+    async fn atender_agora(&self, id: &str, camera: bool) -> Result<(), ErroChamada> {
+        let (com, ponte) = self.pedir(id)?;
         let canais = match self.nucleo.ponta.abrir(&com, false).await {
             Ok(canais) => canais,
             Err(motivo) => {
@@ -313,14 +350,23 @@ impl Chamadas {
                 return Err(ErroChamada::SemAudio(motivo));
             }
         };
-        let alca: Arc<dyn AlcaChamada> = match self.nucleo.servico.motor().atender(id, canais).await
-        {
-            Ok(alca) => Arc::from(alca),
-            Err(erro) => {
-                self.soltar(id).await;
-                return Err(ErroChamada::Motor(erro));
+        let video = ponte.as_ref().map(|p| p.canais());
+        let alca: Arc<dyn AlcaChamada> =
+            match self.nucleo.servico.motor().atender(id, canais, video).await {
+                Ok(alca) => Arc::from(alca),
+                Err(erro) => {
+                    self.soltar(id).await;
+                    return Err(ErroChamada::Motor(erro));
+                }
+            };
+        let camera = camera && ponte.is_some();
+        if let Some(ponte) = ponte.as_ref().filter(|_| !camera) {
+            // O vídeo do outro lado chega mesmo assim: só a câmera desta conta fica desligada.
+            ponte.soltar_camera();
+            if let Err(erro) = alca.desligar_camera().await {
+                log::warn!("erro ao desligar a câmera ao atender a chamada {id}: {erro}");
             }
-        };
+        }
         let estado = {
             let mut ativa = self.travar();
             match ativa.as_mut() {
@@ -329,6 +375,7 @@ impl Chamadas {
                     a.fim = None;
                     a.alca = Some(Arc::clone(&alca));
                     a.fase = Fase::EmChamada;
+                    a.camera = camera;
                     Some(a.estado())
                 }
                 _ => None,
@@ -365,13 +412,14 @@ impl Chamadas {
         Ok(())
     }
 
-    /// Marca o pedido sobre a chamada `id`, que toca sem outro pedido; devolve a conversa.
-    fn pedir(&self, id: &str) -> Result<String, ErroChamada> {
+    /// Marca o pedido sobre a chamada `id`, que toca sem outro pedido; devolve a conversa e, na
+    /// chamada de vídeo, a ponte do vídeo.
+    fn pedir(&self, id: &str) -> Result<(String, Option<Arc<PonteVideo>>), ErroChamada> {
         let mut ativa = self.travar();
         match ativa.as_mut() {
             Some(a) if a.tocando_livre(id) => {
                 a.pedido = true;
-                Ok(a.com.clone())
+                Ok((a.com.clone(), a.ponte.clone()))
             }
             _ => Err(ErroChamada::NaoTocando(id.to_owned())),
         }
@@ -471,19 +519,80 @@ impl Chamadas {
         Ok(())
     }
 
-    /// Liga para a conversa direta `para`. Volta assim que a oferta sai; o resultado chega na
-    /// [`Ligacao`] no atendimento ou, sem ele, quando a chamada acaba.
+    /// Liga ou desliga a câmera desta conta na chamada em andamento. Numa chamada de voz, ligar
+    /// pede ao outro lado para passar a vídeo; com o pedido dele esperando, aceita.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroChamada::SemChamada`] e [`ErroChamada::Motor`].
+    pub async fn camera(&self, ligada: bool) -> Result<(), ErroChamada> {
+        let (alca, ponte) = {
+            let mut ativa = self.travar();
+            let a = ativa
+                .as_mut()
+                .filter(|a| a.alca.is_some())
+                .ok_or(ErroChamada::SemChamada)?;
+            (a.alca.clone().ok_or(ErroChamada::SemChamada)?, a.ponte())
+        };
+        if ligada {
+            alca.ligar_camera(ponte.canais()).await?;
+        } else {
+            ponte.soltar_camera();
+            alca.desligar_camera().await?;
+        }
+        let estado = {
+            let mut ativa = self.travar();
+            ativa.as_mut().filter(|a| a.id == alca.id()).map(|a| {
+                a.camera = ligada;
+                if ligada {
+                    a.video = true;
+                    a.pedido_de_video = false;
+                }
+                a.estado()
+            })
+        };
+        if let Some(estado) = estado {
+            self.publicar(estado);
+        }
+        Ok(())
+    }
+
+    /// O vídeo da chamada em andamento, quando ela é de vídeo.
+    pub(crate) fn ponte_video(&self) -> Option<Arc<PonteVideo>> {
+        self.travar().as_ref().and_then(|a| a.ponte.clone())
+    }
+
+    /// O decodificador da janela perdeu um quadro: pede um quadro-chave ao outro lado.
+    pub(crate) fn pedir_quadro_chave(&self) {
+        let alca = self.travar().as_ref().and_then(|a| a.alca.clone());
+        if let Some(alca) = alca {
+            alca.pedir_quadro_chave();
+        }
+    }
+
+    /// Liga (só voz) para a conversa direta `para`.
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Chamadas::ligar_com`].
+    pub async fn ligar(&self, para: &str) -> Result<Ligacao, ErroChamada> {
+        self.ligar_com(para, false).await
+    }
+
+    /// Liga para a conversa direta `para`; com `video`, já com a câmera ligada. Volta assim que a
+    /// oferta sai; o resultado chega na [`Ligacao`] no atendimento ou, sem ele, quando a chamada
+    /// acaba.
     ///
     /// # Errors
     ///
     /// [`ErroChamada::Invalido`] quando `para` não é conversa direta, [`ErroChamada::Ocupado`],
     /// [`ErroChamada::SemAudio`] e [`ErroChamada::Motor`].
-    pub async fn ligar(&self, para: &str) -> Result<Ligacao, ErroChamada> {
+    pub async fn ligar_com(&self, para: &str, video: bool) -> Result<Ligacao, ErroChamada> {
         let (chamadas, para) = (self.clone(), para.to_owned());
-        separado(async move { chamadas.ligar_agora(&para).await }).await
+        separado(async move { chamadas.ligar_agora(&para, video).await }).await
     }
 
-    async fn ligar_agora(&self, para: &str) -> Result<Ligacao, ErroChamada> {
+    async fn ligar_agora(&self, para: &str, video: bool) -> Result<Ligacao, ErroChamada> {
         let jid: Jid = para
             .parse()
             .ok()
@@ -495,13 +604,10 @@ impl Chamadas {
             if ativa.is_some() {
                 return Err(ErroChamada::Ocupado);
             }
-            *ativa = Some(Ativa::nova(
-                String::new(),
-                para.to_owned(),
-                true,
-                em,
-                Fase::Chamando,
-            ));
+            let mut nova = Ativa::nova(String::new(), para.to_owned(), true, em, Fase::Chamando);
+            nova.video = video;
+            nova.camera = video;
+            *ativa = Some(nova);
         }
         let reserva = |a: &Ativa| a.id.is_empty();
         let canais = match self.nucleo.ponta.abrir(para, true).await {
@@ -511,7 +617,20 @@ impl Chamadas {
                 return Err(ErroChamada::SemAudio(motivo));
             }
         };
-        let alca: Arc<dyn AlcaChamada> = match self.nucleo.servico.motor().ligar(&jid, canais).await
+        let canais_video = if video {
+            self.travar()
+                .as_mut()
+                .filter(|a| reserva(a))
+                .map(|a| a.ponte().canais())
+        } else {
+            None
+        };
+        let alca: Arc<dyn AlcaChamada> = match self
+            .nucleo
+            .servico
+            .motor()
+            .ligar(&jid, canais, canais_video)
+            .await
         {
             Ok(alca) => Arc::from(alca),
             Err(erro) => {
@@ -563,13 +682,18 @@ impl Chamadas {
         } else {
             let mut ativa = self.travar();
             ativa.is_none().then(|| {
-                let nova = Ativa::nova(
+                let mut nova = Ativa::nova(
                     chamada.id.clone(),
                     com.clone(),
                     false,
                     chamada.em,
                     Fase::Tocando,
                 );
+                if chamada.video {
+                    nova.video = true;
+                    nova.camera_do_outro = true;
+                    nova.ponte();
+                }
                 let estado = nova.estado();
                 *ativa = Some(nova);
                 estado
@@ -587,6 +711,7 @@ impl Chamadas {
                 em: chamada.em,
                 situacao: SituacaoChamada::Perdida,
                 duracao: 0,
+                video: chamada.video,
             })
             .await;
             return;
@@ -597,7 +722,7 @@ impl Chamadas {
             // Numa tarefa própria: montar o áudio não segura a fila do gravador.
             let chamadas = self.clone();
             tokio::spawn(async move {
-                if let Err(erro) = chamadas.atender_agora(&chamada.id).await {
+                if let Err(erro) = chamadas.atender_agora(&chamada.id, false).await {
                     log::warn!("erro ao atender a chamada {}: {erro}", chamada.id);
                 }
             });
@@ -641,6 +766,7 @@ impl Chamadas {
             em,
             situacao,
             duracao: 0,
+            video: false,
         })
         .await;
     }
@@ -654,6 +780,21 @@ impl Chamadas {
             while let Ok(evento) = eventos.recv().await {
                 match evento {
                     EventoChamada::Conectada => chamadas.conectou(&id),
+                    EventoChamada::VideoDoOutroLado(ligada) => {
+                        chamadas.mudar(&id, |a| {
+                            a.camera_do_outro = ligada;
+                            a.pedido_de_video = false;
+                            a.video |= ligada;
+                        });
+                    }
+                    EventoChamada::PedidoDeVideo => {
+                        chamadas.mudar(&id, |a| a.pedido_de_video = true);
+                    }
+                    EventoChamada::QuadroChave => {
+                        if let Some(ponte) = chamadas.ponte_video() {
+                            ponte.pedir_quadro_chave();
+                        }
+                    }
                     EventoChamada::Encerrada(fim) => {
                         motivo = fim;
                         break;
@@ -662,6 +803,20 @@ impl Chamadas {
             }
             chamadas.acabou(&id, motivo).await;
         });
+    }
+
+    /// Muda a chamada `id` e publica o estado novo.
+    fn mudar(&self, id: &str, mudanca: impl FnOnce(&mut Ativa)) {
+        let estado = {
+            let mut ativa = self.travar();
+            ativa.as_mut().filter(|a| a.id == id).map(|a| {
+                mudanca(a);
+                a.estado()
+            })
+        };
+        if let Some(estado) = estado {
+            self.publicar(estado);
+        }
     }
 
     fn conectou(&self, id: &str) {
@@ -757,6 +912,9 @@ impl Chamadas {
         motivo: MotivoFim,
     ) {
         let estado = ativa.estado_como("encerrada");
+        if let Some(ponte) = ativa.ponte.take() {
+            ponte.encerrar();
+        }
         self.registrar(RegistroChamada {
             conversa: ativa.com.clone(),
             id: ativa.id.clone(),
@@ -764,6 +922,7 @@ impl Chamadas {
             em: ativa.em,
             situacao,
             duracao,
+            video: ativa.video,
         })
         .await;
         travar(&self.nucleo.encerrando).remove(&ativa.id);
@@ -876,14 +1035,17 @@ async fn separado<T: Send + 'static>(
 }
 
 impl Servidor {
-    /// Acrescenta as rotas `/chamadas/*`; `ligar` acrescenta também o `/chamadas/ligar`, que é
-    /// só das contas de pessoa.
+    /// Acrescenta as rotas `/chamadas/*`; `pessoa` acrescenta também as que são só das contas de
+    /// pessoa: ligar, a câmera e o WebSocket do vídeo.
     #[must_use]
-    pub fn com_chamadas(self, chamadas: Chamadas, ligar: bool) -> Self {
+    pub fn com_chamadas(self, chamadas: Chamadas, pessoa: bool) -> Self {
+        let rota_video = video::rota_video(chamadas.clone());
         let chamadas = Arc::new(chamadas);
         let servidor = self.com_rotas(ROTAS_CHAMADAS, Arc::clone(&chamadas));
-        if ligar {
-            servidor.com_rotas(ROTA_LIGAR, chamadas)
+        if pessoa {
+            servidor
+                .com_rotas(ROTAS_DE_PESSOA, chamadas)
+                .com_rota_avulsa("/chamadas/video", rota_video)
         } else {
             servidor
         }

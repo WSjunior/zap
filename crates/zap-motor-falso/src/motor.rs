@@ -13,12 +13,12 @@ use wacore_binary::Jid;
 use waproto::whatsapp as wa;
 
 use zap_motor_contrato::{
-    AlcaChamada, AlvoFoto, CanaisAudio, CategoriaPrivacidade, ChamadaRecebida, ColecaoAppState,
-    ConfiguracaoPrivacidade, ConsultaFoto, EntradaGrupo, ErroMotor, EstadoConversa, InfoCanal,
-    InfoGrupo, InfoUsuario, MidiaBaixavel, MidiaEnviada, ModoRessincronizacao, Motor,
-    MudancaParticipantes, ParLidTelefone, PedidoEnvio, Presenca, RefEnquete, RefMensagem,
-    RelatorioSincronizacao, ResultadoEnvio, ResultadoNumero, ResultadoParticipante, Silencio,
-    TamanhoFoto, TipoLeitura, TipoMidia, async_trait,
+    AlcaChamada, AlvoFoto, CanaisAudio, CanaisVideo, CategoriaPrivacidade, ChamadaRecebida,
+    ColecaoAppState, ConfiguracaoPrivacidade, ConsultaFoto, EntradaGrupo, ErroMotor,
+    EstadoConversa, InfoCanal, InfoGrupo, InfoUsuario, MidiaBaixavel, MidiaEnviada,
+    ModoRessincronizacao, Motor, MudancaParticipantes, ParLidTelefone, PedidoEnvio, Presenca,
+    RefEnquete, RefMensagem, RelatorioSincronizacao, ResultadoEnvio, ResultadoNumero,
+    ResultadoParticipante, Silencio, TamanhoFoto, TipoLeitura, TipoMidia, async_trait,
 };
 
 use crate::chamada::{AlcaFalsa, ChamadaFalsa};
@@ -838,6 +838,7 @@ impl Motor for MotorFalso {
         &self,
         id: &str,
         audio: CanaisAudio,
+        video: Option<CanaisVideo>,
     ) -> Result<Box<dyn AlcaChamada>, ErroMotor> {
         self.responder::<Result<(), ErroMotor>>("atender", format!("{id:?}"), || Ok(()))?;
         let de = self
@@ -846,7 +847,7 @@ impl Motor for MotorFalso {
             .expect("trava das chamadas tocando")
             .remove(id)
             .ok_or_else(|| nao_toca(id))?;
-        Ok(self.guardar(ChamadaFalsa::nova(id.to_owned(), de, false, audio)))
+        Ok(self.guardar(ChamadaFalsa::nova(id.to_owned(), de, false, audio, video)))
     }
 
     async fn recusar(&self, id: &str) -> Result<(), ErroMotor> {
@@ -865,9 +866,10 @@ impl Motor for MotorFalso {
         &self,
         para: &Jid,
         audio: CanaisAudio,
+        video: Option<CanaisVideo>,
     ) -> Result<Box<dyn AlcaChamada>, ErroMotor> {
         self.responder::<Result<(), ErroMotor>>("ligar", format!("{para:?}"), || Ok(()))?;
         let id = format!("SAIDA{}", self.ids_saida.fetch_add(1, Ordering::SeqCst) + 1);
-        Ok(self.guardar(ChamadaFalsa::nova(id, para.clone(), true, audio)))
+        Ok(self.guardar(ChamadaFalsa::nova(id, para.clone(), true, audio, video)))
     }
 }

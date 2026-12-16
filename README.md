@@ -83,15 +83,16 @@ Um valor inválido impede o serviço de subir e aparece em `journalctl --user -u
 - **Mensagens agendadas**, em Configurações: texto ou enquete, uma vez ou toda semana. O `zap serve` envia sozinho; se estava desligado na hora, envia com até 6 horas de atraso, depois marca como perdida.
 - A mídia fica em cache em `midia/`, na pasta de dados (até 2 GB; os menos usados saem primeiro).
 
-Ficam fora: chamadas de vídeo e em grupo, "Mídia de todas as conversas" e editar quem entra na lista de exceção da privacidade.
+Ficam fora: chamadas em grupo, "Mídia de todas as conversas" e editar quem entra na lista de exceção da privacidade.
 
 ## Ligações
 
-Chamadas de voz 1:1, recebidas e feitas, com o microfone e o alto-falante padrão do sistema; o áudio corre no `zap serve` da conta, então a chamada continua com a janela fechada.
+Chamadas de voz e de vídeo 1:1, recebidas e feitas, com o microfone, o alto-falante e a câmera padrão do sistema. O áudio corre no `zap serve` da conta, então a chamada de voz continua com a janela fechada; o vídeo é capturado, comprimido (H.264) e mostrado pela janela, e o serviço só o leva (`GET /chamadas/video`, WebSocket no socket da conta). A câmera precisa do `gst-plugins-good` (v4l2) e do `gst-plugins-ugly` (x264) ou do `gst-plugins-bad` (openh264).
 
-- **Recebida:** a bandeja mostra uma notificação com Recusar e Atender, e a janela mostra a chamada na conversa com a pessoa (ou numa faixa no topo da lista, com outra conversa aberta). Atender pela notificação abre a janela nessa conversa.
-- **Feita:** o telefone no topo de uma conversa direta liga. Em chamada, a tela tem o mudo e o desligar; ao navegar para outra conversa, uma faixa no topo da lista leva de volta.
-- **Histórico:** cada ligação vira uma linha na conversa, como no celular (atendida com a duração, perdida, não atendida ou recusada). A perdida conta como não lida. Uma segunda chamada durante outra é recusada como ocupado e fica como perdida.
+- **Painel:** como no WhatsApp Web, a chamada aparece num painel no canto de baixo da lista, que fica por cima de qualquer conversa: Recusar e Aceitar na que toca, e a câmera, o microfone, "Mais opções" (Enviar mensagem) e o desligar na que segue. Na de vídeo, o painel mostra o vídeo do outro lado e a própria câmera no canto; ligar a câmera numa chamada de voz pede ao outro lado para passar a vídeo.
+- **Recebida:** a bandeja mostra uma notificação com Recusar e Atender. Atender pela notificação abre a janela.
+- **Feita:** a câmera e o telefone no topo de uma conversa direta ligam com vídeo ou só com voz; o "Vídeo" e o "Ligar" dos dados do contato fazem o mesmo.
+- **Histórico:** cada ligação vira uma linha na conversa, como no celular (de voz ou de vídeo; atendida com a duração, perdida, não atendida ou recusada); clicar na perdida retorna a ligação. A perdida conta como não lida. Uma segunda chamada durante outra é recusada como ocupado e fica como perdida.
 
 Na **conta de agente**, quem atende é o agente, enquanto ele está ligado à ponte: atende o dono e quem pode fazer pedidos, recusa os outros, e liga só para o dono. O áudio vai e volta pela ponte da conta (`GET /agente/chamada`, em Integrações opcionais), e a voz fica do lado do agente. A transcrição dessas chamadas fica guardada na linha da conversa ("Ver transcrição") e não é enviada a ninguém.
 

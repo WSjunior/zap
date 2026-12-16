@@ -1,12 +1,12 @@
 //! As rotas `/chamadas/*` do socket: atender, recusar, desligar, mudo, a transcrição e, na conta
-//! de pessoa, ligar.
+//! de pessoa, ligar e a câmera.
 
 use std::sync::Arc;
 
 use axum::http::StatusCode;
 use serde::de::DeserializeOwned;
 
-use zap_api::{CorpoChamada, CorpoLigar, CorpoMudo, TranscricaoChamada};
+use zap_api::{CorpoAtender, CorpoCamera, CorpoChamada, CorpoLigar, CorpoMudo, TranscricaoChamada};
 use zap_historico::ErroHistorico;
 
 use super::{Chamadas, ErroChamada};
@@ -24,13 +24,16 @@ pub(crate) const ROTAS_CHAMADAS: &[Rota<Chamadas>] = &[
     rota!(Get "/chamadas/transcricao", transcricao),
 ];
 
-/// A rota de ligar, só nas contas de pessoa: a de agente liga pelo `/agente/ligar`.
-pub(crate) const ROTA_LIGAR: &[Rota<Chamadas>] = &[rota!(Post "/chamadas/ligar", ligar)];
+/// As rotas só das contas de pessoa: a de agente liga pelo `/agente/ligar` e não tem vídeo.
+pub(crate) const ROTAS_DE_PESSOA: &[Rota<Chamadas>] = &[
+    rota!(Post "/chamadas/ligar", ligar),
+    rota!(Post "/chamadas/camera", camera),
+];
 
-/// `POST /chamadas/atender` com `{id}`.
+/// `POST /chamadas/atender` com `{id, camera}`.
 async fn atender(chamadas: Arc<Chamadas>, pedido: Pedido) -> Saida {
-    let CorpoChamada { id } = corpo(pedido).await?;
-    chamadas.atender(&id).await.map_err(falha)?;
+    let CorpoAtender { id, camera } = corpo(pedido).await?;
+    chamadas.atender_com(&id, camera).await.map_err(falha)?;
     Ok(ok())
 }
 
@@ -70,14 +73,21 @@ async fn transcricao(chamadas: Arc<Chamadas>, pedido: Pedido) -> Saida {
     Ok(json_socket(StatusCode::OK, &TranscricaoChamada { itens }))
 }
 
-/// `POST /chamadas/ligar` com `{para}`: volta com o `{id}` assim que a oferta sai.
+/// `POST /chamadas/ligar` com `{para, video}`: volta com o `{id}` assim que a oferta sai.
 async fn ligar(chamadas: Arc<Chamadas>, pedido: Pedido) -> Saida {
-    let CorpoLigar { para } = corpo(pedido).await?;
-    let ligacao = chamadas.ligar(&para).await.map_err(falha)?;
+    let CorpoLigar { para, video } = corpo(pedido).await?;
+    let ligacao = chamadas.ligar_com(&para, video).await.map_err(falha)?;
     Ok(json_socket(
         StatusCode::OK,
         &CorpoChamada { id: ligacao.id },
     ))
+}
+
+/// `POST /chamadas/camera` com `{ligada}`.
+async fn camera(chamadas: Arc<Chamadas>, pedido: Pedido) -> Saida {
+    let CorpoCamera { ligada } = corpo(pedido).await?;
+    chamadas.camera(ligada).await.map_err(falha)?;
+    Ok(ok())
 }
 
 /// O corpo JSON; qualquer falha é 400 "pedido inválido".
@@ -111,11 +121,11 @@ mod tests {
     fn chamadas_tabelas_batem_com_o_inventario() {
         let tabela: BTreeSet<String> = ROTAS_CHAMADAS
             .iter()
-            .chain(ROTA_LIGAR)
+            .chain(ROTAS_DE_PESSOA)
             .map(|r| format!("{} {}", format!("{:?}", r.metodo).to_uppercase(), r.caminho))
             .collect();
         assert_eq!(
-            ROTAS_CHAMADAS.len() + ROTA_LIGAR.len(),
+            ROTAS_CHAMADAS.len() + ROTAS_DE_PESSOA.len(),
             tabela.len(),
             "rota repetida nas tabelas"
         );

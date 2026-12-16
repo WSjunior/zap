@@ -63,7 +63,7 @@ pub(crate) fn rotulo_tipo(tipo: &str) -> Option<(TipoPrevia, &'static str)> {
         "figurinha" => (TipoPrevia::Figurinha, "Figurinha"),
         "contato" => (TipoPrevia::Contato, "Contato"),
         "enquete" => (TipoPrevia::Enquete, "Enquete"),
-        "chamada" => (TipoPrevia::Chamada, "Chamada de voz"),
+        "chamada" => (TipoPrevia::Chamada, "Ligação de voz"),
         _ => return None,
     })
 }
@@ -91,7 +91,13 @@ pub(crate) fn previa(c: &Conversa) -> Previa {
             texto: texto.into(),
         };
     }
-    let texto = c.ultima_texto.replace('\n', " ");
+    let mut texto = c.ultima_texto.replace('\n', " ");
+    // O histórico grava "Chamada de voz perdida"; a lista do WhatsApp diz "Ligação".
+    if c.ultima_tipo == "chamada"
+        && let Some(resto) = texto.strip_prefix("Chamada")
+    {
+        texto = format!("Ligação{resto}");
+    }
     match rotulo_tipo(&c.ultima_tipo) {
         Some((tipo, rotulo)) => Previa {
             autor,
@@ -245,7 +251,9 @@ mod testes {
         c.ultima_texto = "Chamada de voz perdida".into();
         let p = previa(&c);
         assert_eq!(p.tipo, Some(TipoPrevia::Chamada));
-        assert_eq!(p.texto, "Chamada de voz perdida");
+        assert_eq!(p.texto, "Ligação de voz perdida");
+        c.ultima_texto = "Chamada de vídeo".into();
+        assert_eq!(previa(&c).texto, "Ligação de vídeo");
     }
 
     #[test]

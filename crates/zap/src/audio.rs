@@ -6,10 +6,10 @@ use zap_api::EstadoChamada;
 use zap_audio::SessaoAudio;
 use zap_historico::SituacaoChamada;
 use zap_motor_contrato::{CanaisAudio, ChamadaRecebida, MotivoFim, async_trait};
-use zap_servico::{Entrada, PontaAudio, SemAudio};
+use zap_servico::{Entrada, PontaAudio};
 
-/// A ponta de áudio da conta de pessoa: toca as chamadas de voz 1:1 como a [`SemAudio`] e, ao
-/// atender ou ligar, abre o microfone e o alto-falante do sistema.
+/// A ponta de áudio da conta de pessoa: toca as chamadas 1:1, de voz e de vídeo, e, ao atender ou
+/// ligar, abre o microfone e o alto-falante do sistema. A de grupo fica de fora.
 #[derive(Debug, Default)]
 pub(crate) struct AudioDoSistema {
     /// O áudio da chamada em andamento; uma por conta.
@@ -25,8 +25,12 @@ struct Aberta {
 
 #[async_trait]
 impl PontaAudio for AudioDoSistema {
-    async fn entrada(&self, chamada: &ChamadaRecebida, com: &str) -> Entrada {
-        SemAudio.entrada(chamada, com).await
+    async fn entrada(&self, chamada: &ChamadaRecebida, _com: &str) -> Entrada {
+        if chamada.grupo {
+            Entrada::Ignorar
+        } else {
+            Entrada::Tocar
+        }
     }
 
     async fn abrir(&self, _com: &str, _de_mim: bool) -> Result<CanaisAudio, String> {

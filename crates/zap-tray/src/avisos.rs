@@ -25,8 +25,10 @@ pub(crate) const ACAO_LIDA: &str = "lida";
 pub(crate) const ACAO_ATENDER: &str = "atender";
 /// Chave da ação "Recusar" da chamada.
 pub(crate) const ACAO_RECUSAR: &str = "recusar";
-/// Corpo da notificação da chamada: o tray é o da conta pessoal.
+/// Corpo da notificação da chamada de voz: o tray é o da conta pessoal.
 pub(crate) const CORPO_CHAMADA: &str = "Chamada de voz · conta pessoal";
+/// Corpo da notificação da chamada de vídeo.
+pub(crate) const CORPO_CHAMADA_VIDEO: &str = "Chamada de vídeo · conta pessoal";
 /// Urgência `critical` da especificação: a notificação fica até sair.
 const URGENCIA_CRITICA: u8 = 2;
 

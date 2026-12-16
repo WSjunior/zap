@@ -40,8 +40,9 @@ mod motor;
 pub use app_state::{ColecaoAppState, ModoRessincronizacao, RelatorioSincronizacao, Silencio};
 pub use async_trait::async_trait;
 pub use chamada::{
-    AMOSTRAS_POR_PEDACO, AMOSTRAS_POR_QUADRO, AlcaChamada, CanaisAudio, ChamadaRecebida,
-    EventoChamada, MotivoFim, PEDACOS_NO_ALTO_FALANTE, TAXA_AUDIO,
+    AMOSTRAS_POR_PEDACO, AMOSTRAS_POR_QUADRO, AlcaChamada, CanaisAudio, CanaisVideo,
+    ChamadaRecebida, EventoChamada, MotivoFim, PEDACOS_NO_ALTO_FALANTE, QuadroCamera,
+    QuadroRecebido, RELOGIO_VIDEO, TAXA_AUDIO,
 };
 pub use conta::{
     CategoriaPrivacidade, ConfiguracaoPrivacidade, InfoCanal, InfoUsuario, ParLidTelefone,

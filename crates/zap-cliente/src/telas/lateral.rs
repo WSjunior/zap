@@ -268,13 +268,11 @@ impl Zap {
             .px(px(8.))
             .into_any_element()
         };
-        let faixa_chamada = self.render_faixa_chamada(cx);
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(cabecalho)
-            .when_some(faixa_chamada, |d, f| d.child(f))
             .when(!arquivadas, |d| {
                 d.child(caixa_busca(&self.busca, &t, termo.is_empty())).child(filtros)
             })

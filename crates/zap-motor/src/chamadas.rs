@@ -1,5 +1,5 @@
-//! Chamadas de voz: a conversão dos eventos de chamada, as ofertas que estão tocando e a alça de
-//! uma chamada atendida ou feita por esta conta.
+//! Chamadas de voz e de vídeo: a conversão dos eventos de chamada, as ofertas que estão tocando, a
+//! alça de uma chamada atendida ou feita por esta conta e as pontas do vídeo.
 //!
 //! Os números de linha sem prefixo são de `wacore/src/types/call.rs` no commit fixado.
 
@@ -11,11 +11,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use whatsapp_rust::time::Timestamp;
 use whatsapp_rust::types::call::{CallAction, ElsewhereOutcome, IncomingCall};
 use whatsapp_rust::types::events::Event;
-use whatsapp_rust::voip::{CallEvent, CallHandle};
+use whatsapp_rust::voip::{
+    CallEvent, CallHandle, KeyframeUrgency, TimedVideoFrame, VideoFrame, VideoSource, VideoState,
+    VideoUpgradeToken,
+};
 use whatsapp_rust::wacore::voip_control::MediaCloseReason;
 
 use zap_motor_contrato::{
-    AlcaChamada, ChamadaRecebida, ErroMotor, EventoChamada, EventoMotor, MotivoFim, async_trait,
+    AlcaChamada, CanaisVideo, ChamadaRecebida, ErroMotor, EventoChamada, EventoMotor, MotivoFim,
+    QuadroRecebido, RELOGIO_VIDEO, async_trait,
 };
 
 use crate::traducao::erro_chamada;
@@ -137,13 +141,16 @@ struct Observado {
 }
 
 impl Observado {
-    /// Registra um evento da mídia; devolve [`EventoChamada::Conectada`] na primeira conexão.
+    /// Registra um evento da mídia; devolve o que o serviço precisa saber: a primeira conexão e o
+    /// vídeo do outro lado.
     fn observar(&mut self, evento: &CallEvent) -> Option<EventoChamada> {
         match evento {
             CallEvent::MediaConnected if !self.conectada => {
                 self.conectada = true;
                 return Some(EventoChamada::Conectada);
             }
+            CallEvent::PeerVideoStateChanged { state, .. } => return video_do_outro_lado(*state),
+            CallEvent::VideoKeyframeNeeded => return Some(EventoChamada::QuadroChave),
             CallEvent::RelayAllocateFailed(_)
             | CallEvent::RelayAllocateTimedOut
             | CallEvent::MediaSetupFailed(_)
@@ -176,12 +183,43 @@ impl Observado {
     }
 }
 
+/// O que o estado do vídeo do outro lado quer dizer para o serviço; `None` nos estados de passagem.
+fn video_do_outro_lado(estado: VideoState) -> Option<EventoChamada> {
+    match estado {
+        VideoState::UpgradeRequest | VideoState::UpgradeRequestV2 => {
+            Some(EventoChamada::PedidoDeVideo)
+        }
+        VideoState::Enabled | VideoState::UpgradeAccept => {
+            Some(EventoChamada::VideoDoOutroLado(true))
+        }
+        VideoState::Disabled
+        | VideoState::Paused
+        | VideoState::Stopped
+        | VideoState::UpgradeCancel
+        | VideoState::UpgradeCancelByTimeout => Some(EventoChamada::VideoDoOutroLado(false)),
+        _ => None,
+    }
+}
+
+/// A chamada já é de vídeo: a câmera desta conta parou, ou nunca ligou e a do outro lado está
+/// ligada. Aí a câmera só religa (`resume_video`); senão, pede para passar a vídeo (`start_video`).
+fn ja_e_video(estados: Option<(VideoState, VideoState)>) -> bool {
+    matches!(
+        estados,
+        Some((VideoState::Stopped, _) | (_, VideoState::Enabled | VideoState::UpgradeAccept))
+    )
+}
+
+/// O pedido de vídeo do outro lado que ainda espera resposta: o token que o aceita.
+type PedidoPendente = Arc<Mutex<Option<VideoUpgradeToken>>>;
+
 /// Uma chamada atendida ou feita por esta conta, sobre o `CallHandle` da whatsapp-rust.
 pub(crate) struct AlcaWhatsApp {
     id: String,
     chamada: CallHandle,
     eventos: async_channel::Receiver<EventoChamada>,
     desligada_aqui: Arc<AtomicBool>,
+    pedido: PedidoPendente,
 }
 
 impl AlcaWhatsApp {
@@ -189,10 +227,12 @@ impl AlcaWhatsApp {
     pub(crate) fn nova(chamada: CallHandle, saida: bool) -> Self {
         let (envio, eventos) = async_channel::unbounded();
         let desligada_aqui = Arc::new(AtomicBool::new(false));
+        let pedido = PedidoPendente::default();
         tokio::spawn(acompanhar(
             chamada.clone(),
             saida,
             Arc::clone(&desligada_aqui),
+            Arc::clone(&pedido),
             envio,
         ));
         Self {
@@ -200,6 +240,7 @@ impl AlcaWhatsApp {
             chamada,
             eventos,
             desligada_aqui,
+            pedido,
         }
     }
 }
@@ -209,6 +250,7 @@ async fn acompanhar(
     chamada: CallHandle,
     saida: bool,
     desligada_aqui: Arc<AtomicBool>,
+    pedido: PedidoPendente,
     envio: async_channel::Sender<EventoChamada>,
 ) {
     let mut visto = Observado::default();
@@ -220,6 +262,7 @@ async fn acompanhar(
                 () = &mut fim => break,
                 evento = eventos.recv() => match evento {
                     Ok(evento) => {
+                        guardar_pedido(&pedido, &evento);
                         if let Some(publicar) = visto.observar(&evento) {
                             let _ = envio.send(publicar).await;
                         }
@@ -245,6 +288,86 @@ async fn acompanhar(
     let _ = envio.send(EventoChamada::Encerrada(motivo)).await;
 }
 
+/// Guarda o token do pedido de vídeo do outro lado; qualquer outro estado do vídeo dele encerra o
+/// pedido (ele desistiu, ou o vídeo já começou).
+fn guardar_pedido(pedido: &PedidoPendente, evento: &CallEvent) {
+    if let CallEvent::PeerVideoStateChanged {
+        state,
+        upgrade_token,
+        ..
+    } = evento
+    {
+        let novo = match state {
+            VideoState::UpgradeRequest | VideoState::UpgradeRequestV2 => *upgrade_token,
+            _ => None,
+        };
+        *pedido.lock().unwrap_or_else(PoisonError::into_inner) = novo;
+    }
+}
+
+/// A câmera desta conta, para a whatsapp-rust: os quadros já comprimidos, com o tempo de captura.
+struct FonteCamera {
+    quadros: async_channel::Receiver<TimedVideoFrame>,
+    passo: u32,
+    /// A entrada sem tempo, que a whatsapp-rust não usa quando há a com tempo: fica fechada.
+    sem_tempo: async_channel::Receiver<Vec<u8>>,
+}
+
+impl VideoSource for FonteCamera {
+    fn frames(&self) -> async_channel::Receiver<Vec<u8>> {
+        self.sem_tempo.clone()
+    }
+
+    fn timed_frames(&self) -> Option<async_channel::Receiver<TimedVideoFrame>> {
+        Some(self.quadros.clone())
+    }
+
+    fn rtp_timestamp_stride(&self) -> u32 {
+        self.passo
+    }
+}
+
+/// As pontas do vídeo para a whatsapp-rust, a partir dos canais do serviço: duas tarefas levam os
+/// quadros de um tipo ao outro e acabam quando qualquer lado fecha.
+pub(crate) fn pontas_de_video(
+    video: CanaisVideo,
+) -> (impl VideoSource, async_channel::Sender<VideoFrame>) {
+    let (para_motor, quadros) = async_channel::bounded(8);
+    let camera = video.camera;
+    tokio::spawn(async move {
+        while let Ok(quadro) = camera.recv().await {
+            let quadro = TimedVideoFrame::builder()
+                .data(quadro.dados)
+                .timestamp(quadro.tempo)
+                .build();
+            if para_motor.send(quadro).await.is_err() {
+                break;
+            }
+        }
+    });
+    let (saida, do_motor) = async_channel::bounded::<VideoFrame>(8);
+    let tela = video.tela;
+    tokio::spawn(async move {
+        while let Ok(quadro) = do_motor.recv().await {
+            let recebido = QuadroRecebido {
+                dados: quadro.data,
+                chave: quadro.keyframe,
+                orientacao: quadro.orientation,
+            };
+            // Sem janela olhando, a fila enche e o quadro se perde, como na biblioteca.
+            if let Err(async_channel::TrySendError::Closed(_)) = tela.try_send(recebido) {
+                break;
+            }
+        }
+    });
+    let fonte = FonteCamera {
+        quadros,
+        passo: RELOGIO_VIDEO / video.quadros_por_segundo.max(1),
+        sem_tempo: async_channel::bounded(1).1,
+    };
+    (fonte, saida)
+}
+
 #[async_trait]
 impl AlcaChamada for AlcaWhatsApp {
     fn id(&self) -> &str {
@@ -258,6 +381,38 @@ impl AlcaChamada for AlcaWhatsApp {
     async fn desligar(&self) {
         self.desligada_aqui.store(true, Ordering::SeqCst);
         let _ = self.chamada.terminate().await;
+    }
+
+    async fn ligar_camera(&self, video: CanaisVideo) -> Result<(), ErroMotor> {
+        let pedido = self
+            .pedido
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(token) = pedido {
+            let (fonte, tela) = pontas_de_video(video);
+            return self
+                .chamada
+                .accept_video(token, fonte, tela)
+                .await
+                .map_err(erro_chamada);
+        }
+        let (fonte, tela) = pontas_de_video(video);
+        let resultado = if ja_e_video(self.chamada.video_states()) {
+            self.chamada.resume_video(fonte, tela).await
+        } else {
+            self.chamada.start_video(fonte, tela).await
+        };
+        resultado.map_err(erro_chamada)
+    }
+
+    async fn desligar_camera(&self) -> Result<(), ErroMotor> {
+        self.chamada.stop_video().await.map_err(erro_chamada)
+    }
+
+    fn pedir_quadro_chave(&self) {
+        self.chamada
+            .request_peer_keyframe(KeyframeUrgency::Coalesced);
     }
 
     fn eventos(&self) -> async_channel::Receiver<EventoChamada> {
@@ -546,5 +701,92 @@ mod tests {
         assert_eq!(nada.motivo_do_fim(true, false), MotivoFim::Recusada);
         assert_eq!(nada.motivo_do_fim(true, true), MotivoFim::Desligou);
         assert_eq!(nada.motivo_do_fim(false, false), MotivoFim::Queda);
+    }
+
+    fn video_do_outro(estado: whatsapp_rust::voip::VideoState, token: bool) -> CallEvent {
+        CallEvent::PeerVideoStateChanged {
+            source: telefone_com_aparelho(),
+            call_creator: telefone_com_aparelho(),
+            state: estado,
+            orientation: None,
+            upgrade_token: token.then(|| {
+                whatsapp_rust::voip::VideoUpgradeToken::builder()
+                    .generation(1)
+                    .epoch(2)
+                    .build()
+            }),
+        }
+    }
+
+    #[test]
+    fn chamada_video_do_outro_lado_vira_pedido_liga_desliga_e_quadro_chave() {
+        use whatsapp_rust::voip::VideoState;
+
+        let mut visto = super::Observado::default();
+        let casos = [
+            (
+                VideoState::UpgradeRequestV2,
+                Some(EventoChamada::PedidoDeVideo),
+            ),
+            (
+                VideoState::UpgradeRequest,
+                Some(EventoChamada::PedidoDeVideo),
+            ),
+            (
+                VideoState::Enabled,
+                Some(EventoChamada::VideoDoOutroLado(true)),
+            ),
+            (
+                VideoState::UpgradeAccept,
+                Some(EventoChamada::VideoDoOutroLado(true)),
+            ),
+            (
+                VideoState::Stopped,
+                Some(EventoChamada::VideoDoOutroLado(false)),
+            ),
+            (
+                VideoState::UpgradeCancel,
+                Some(EventoChamada::VideoDoOutroLado(false)),
+            ),
+            (VideoState::UpgradeReject, None),
+        ];
+        for (estado, esperado) in casos {
+            assert_eq!(
+                visto.observar(&video_do_outro(estado, false)),
+                esperado,
+                "{estado:?}"
+            );
+        }
+        assert_eq!(
+            visto.observar(&CallEvent::VideoKeyframeNeeded),
+            Some(EventoChamada::QuadroChave)
+        );
+    }
+
+    #[test]
+    fn chamada_pedido_de_video_guarda_o_token_ate_outro_estado() {
+        use whatsapp_rust::voip::VideoState;
+
+        let pedido = super::PedidoPendente::default();
+        super::guardar_pedido(&pedido, &video_do_outro(VideoState::UpgradeRequestV2, true));
+        let token = pedido.lock().expect("trava").expect("token guardado");
+        assert_eq!((token.generation, token.epoch), (1, 2));
+        super::guardar_pedido(&pedido, &CallEvent::MediaConnected);
+        assert!(
+            pedido.lock().expect("trava").is_some(),
+            "outro evento não mexe"
+        );
+        super::guardar_pedido(&pedido, &video_do_outro(VideoState::UpgradeCancel, false));
+        assert!(pedido.lock().expect("trava").is_none());
+    }
+
+    #[test]
+    fn chamada_camera_so_religa_quando_a_chamada_ja_e_de_video() {
+        use whatsapp_rust::voip::VideoState::{Disabled, Enabled, Stopped};
+
+        assert!(super::ja_e_video(Some((Stopped, Disabled))));
+        assert!(super::ja_e_video(Some((Disabled, Enabled))));
+        assert!(!super::ja_e_video(Some((Disabled, Disabled))));
+        assert!(!super::ja_e_video(None));
     }
 }

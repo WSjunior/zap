@@ -276,7 +276,7 @@ fn saida_de_quadros(
         .build()
 }
 
-fn quadro_da_amostra(amostra: &gst::Sample) -> Option<Quadro> {
+pub(super) fn quadro_da_amostra(amostra: &gst::Sample) -> Option<Quadro> {
     let info = gst_video::VideoInfo::from_caps(amostra.caps()?).ok()?;
     let f = gst_video::VideoFrameRef::from_buffer_ref_readable(amostra.buffer()?, &info).ok()?;
     let linha = f.width() as usize * 4;

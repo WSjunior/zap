@@ -131,9 +131,13 @@ chamadas.
 
 ## Rotas das chamadas
 
-Em toda conta conectada, nas tabelas `ROTAS_CHAMADAS` e `ROTA_LIGAR`; o `/chamadas/ligar` só nas
-contas de pessoa (a de agente liga pelo `/agente/ligar`). O tratador fica em
-`crates/zap-servico/src/chamadas/rotas.rs`.
+Em toda conta conectada, nas tabelas `ROTAS_CHAMADAS` e `ROTAS_DE_PESSOA`; o `/chamadas/ligar` e o
+`/chamadas/camera` só nas contas de pessoa (a de agente liga pelo `/agente/ligar` e não tem vídeo). O
+tratador fica em `crates/zap-servico/src/chamadas/rotas.rs`.
+
+Fora da tabela, porque não é pedido e resposta: o WebSocket `GET /chamadas/video` (o vídeo já
+comprimido entre a janela e o motor, só nas contas de pessoa), em
+`crates/zap-servico/src/chamadas/video.rs`.
 
 | Rota | Tratador |
 |---|---|
@@ -143,6 +147,7 @@ contas de pessoa (a de agente liga pelo `/agente/ligar`). O tratador fica em
 | `POST /chamadas/mudo` | `rotas::mudo` |
 | `GET /chamadas/transcricao` | `rotas::transcricao` |
 | `POST /chamadas/ligar` | `rotas::ligar` |
+| `POST /chamadas/camera` | `rotas::camera` |
 
 ## Comportamentos do socket e da ponte
 

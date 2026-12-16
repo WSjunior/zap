@@ -233,7 +233,7 @@ impl Zap {
         // Grupo de comunidade: o botão da comunidade vem antes da foto (grupo sem comunidade não
         // mostra).
         let comunidade = (grupo && !c.comunidade.is_empty()).then(|| self.botao_comunidade(&c, cx));
-        let ligar = self.botao_ligar(&jid, cx);
+        let ligar = self.botoes_ligar(&jid, cx);
         div()
             .h(medida::CABECALHO)
             .flex_none()
@@ -288,7 +288,7 @@ impl Zap {
                         cx.notify();
                     })),
             )
-            .when_some(ligar, |d, b| d.child(b))
+            .children(ligar)
             .child(
                 botao_icone("pesquisar-conversa", Icone::Pesquisar, &t).on_click(cx.listener(
                     |z, _, w, cx| {

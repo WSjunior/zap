@@ -16,6 +16,7 @@ fn perdida(ambiente: &AmbienteAcoes, id: &str, em: i64) {
             em,
             situacao: SituacaoChamada::Perdida,
             duracao: 0,
+            video: false,
         })
         .expect("gravar a chamada");
 }

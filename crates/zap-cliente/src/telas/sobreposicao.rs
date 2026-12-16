@@ -56,6 +56,10 @@ impl Zap {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut camadas = Vec::new();
+        // O painel da chamada flutua sobre a lista, abaixo das outras camadas.
+        if let Some(p) = self.render_painel_chamada(cx) {
+            camadas.push(p);
+        }
         if self.visualizador.is_some() {
             camadas.push(self.render_visualizador(window, cx));
         }

@@ -40,11 +40,13 @@ impl SituacaoChamada {
     }
 
     /// O texto da linha na conversa, que também entra na busca.
-    fn linha(self) -> &'static str {
-        match self {
-            Self::Atendida => "Chamada de voz",
-            Self::Perdida => "Chamada de voz perdida",
-            Self::Recusada => "Chamada recusada",
+    fn linha(self, video: bool) -> &'static str {
+        match (self, video) {
+            (Self::Atendida, false) => "Chamada de voz",
+            (Self::Perdida, false) => "Chamada de voz perdida",
+            (Self::Atendida, true) => "Chamada de vídeo",
+            (Self::Perdida, true) => "Chamada de vídeo perdida",
+            (Self::Recusada, _) => "Chamada recusada",
         }
     }
 }
@@ -63,6 +65,8 @@ pub struct RegistroChamada {
     pub situacao: SituacaoChamada,
     /// Segundos de conversa desde o atendimento.
     pub duracao: i64,
+    /// Ligação de vídeo.
+    pub video: bool,
 }
 
 impl Historico {
@@ -86,7 +90,7 @@ impl Historico {
             de_mim: registro.de_mim,
             em: registro.em,
             tipo: TIPO_CHAMADA.to_owned(),
-            texto: registro.situacao.linha().to_owned(),
+            texto: registro.situacao.linha(registro.video).to_owned(),
             ..Mensagem::default()
         };
         let conexao = self.conexao();
@@ -94,12 +98,13 @@ impl Historico {
         let inserida = salvar_mensagem_em(&transacao, &linha, None)?;
         if inserida {
             transacao.execute(
-                "INSERT INTO chamadas (conversa, id, situacao, duracao) VALUES (?, ?, ?, ?)",
+                "INSERT INTO chamadas (conversa, id, situacao, duracao, video) VALUES (?, ?, ?, ?, ?)",
                 params![
                     registro.conversa,
                     registro.id,
                     registro.situacao.como_texto(),
-                    registro.duracao
+                    registro.duracao,
+                    registro.video
                 ],
             )?;
         }

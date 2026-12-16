@@ -479,6 +479,7 @@ async fn ponte_chamada_transcricao_substitui_e_recusa_id_desconhecido() {
             em: 900,
             situacao: SituacaoChamada::Atendida,
             duracao: 40,
+            video: false,
         })
         .expect("registro");
     let item = |quem: &str, texto: &str, em_ms: i64| ItemTranscricao {

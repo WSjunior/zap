@@ -16,6 +16,7 @@ fn registro(id: &str, de_mim: bool, situacao: SituacaoChamada, duracao: i64) -> 
         em: EM,
         situacao,
         duracao,
+        video: false,
     }
 }
 
@@ -50,6 +51,7 @@ fn registro_chamada_perdida_vira_linha_da_conversa_e_conta_como_nao_lida() {
             situacao: "perdida".to_owned(),
             duracao: 0,
             transcricao: false,
+            video: false,
         })
     );
     assert_eq!(b.db.resumo_de(CONTATO).expect("resumo").nao_lidas, 1);
@@ -200,4 +202,26 @@ fn registro_chamada_transcricao_vazia_fica_sem_transcricao() {
     let linha = b.db.mensagem_por_id(CONTATO, "C1").expect("C1");
     assert!(!linha.chamada.expect("chamada").transcricao);
     assert!(b.db.transcricao("C1").expect("transcrição").is_empty());
+}
+
+#[test]
+fn registro_chamada_de_video_marca_a_linha_e_o_texto() {
+    let b = abrir_teste();
+    let video = RegistroChamada {
+        video: true,
+        ..registro("V1", true, SituacaoChamada::Atendida, 75)
+    };
+    assert!(b.db.gravar_chamada(&video).expect("gravar"));
+
+    let linha = b.db.mensagem_por_id(CONTATO, "V1").expect("linha");
+    assert_eq!(linha.texto, "Chamada de vídeo");
+    assert_eq!(
+        linha.chamada,
+        Some(ChamadaUI {
+            situacao: "atendida".to_owned(),
+            duracao: 75,
+            transcricao: false,
+            video: true,
+        })
+    );
 }

@@ -816,15 +816,19 @@ impl Zap {
             .justify_center()
             .when(pode_ligar, |d| {
                 d.child(
-                    botao("dados-ligar", Icone::Ligacoes, "Ligar")
-                        .on_click(cx.listener(move |z, _, _, cx| z.ligar_para(j.clone(), cx))),
+                    botao("dados-ligar", Icone::Ligacoes, "Ligar").on_click(cx.listener(
+                        move |z, _, _, cx| {
+                            z.ligar_para(j.clone(), false, cx);
+                        },
+                    )),
                 )
             })
-            .when(direta, |d| {
+            .when(pode_ligar, |d| {
+                let j = jid.to_owned();
                 d.child(
-                    botao("dados-video", Icone::Video, "Vídeo").on_click(cx.listener(
-                        |z, _, _, cx| z.avisar("Chamada de vídeo ainda não é suportada aqui", cx),
-                    )),
+                    botao("dados-video", Icone::Video, "Vídeo").on_click(
+                        cx.listener(move |z, _, _, cx| z.ligar_para(j.clone(), true, cx)),
+                    ),
                 )
             })
             .child(
