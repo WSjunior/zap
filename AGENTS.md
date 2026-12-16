@@ -4,9 +4,13 @@
 - Push sempre: todo commit vai para o `origin` logo em seguida, sem pedir permissão e sem acumular commits locais. Vale também para commits pedidos em outra tarefa (ex.: atualização do Hermes que mexe no plugin).
 
 ## Instalação
-- A instalação que roda é a do release (`instalar.sh`), com o aviso de versão nova do `zap-atualizar.timer`: mudança no código chega pelo release, com a tag `v<versão>` igual à versão do `Cargo.toml`. Para testar antes, `make install` põe o build local em `~/.local` e reinicia os serviços que estão rodando; o release seguinte o substitui.
+- A instalação que roda é a do release (`instalar.sh`), com o aviso de versão nova do `zap-atualizar.timer`: mudança no código chega pelo release (seção Release). Para testar antes, `make install` põe o build local em `~/.local` e reinicia os serviços que estão rodando; o release seguinte o substitui.
 - O zap é genérico: o que é do Hermes (plugin, rotinas de RPG, prompts, configuração) fica no repositório dele, `../hermes-zappessoal`, que instala com o próprio `make install`. Aqui ficam só a API e as mensagens agendadas.
 - Dado pessoal (nome, telefone, JID, grupo, caminho de máquina) vai no `~/.config/zap/config.toml`, nunca no código, nos testes nem na documentação: o repositório vai ser público.
+
+## Release
+- Subir versão: `version` do `[workspace.package]` no `Cargo.toml`, `cargo update -w --offline` (o `Cargo.lock` guarda a versão de cada crate), commit `Versão X.Y.Z`, tag anotada `git tag -a vX.Y.Z -m vX.Y.Z` e push da `main` e da tag.
+- A tag dispara o `release.yml`, que recusa tag diferente da versão, compila no perfil `dist` e publica `zap-x86_64-linux.tar.gz`, com as notas de `.github/notas/vX.Y.Z.md` quando o arquivo existe (senão, geradas pelo GitHub). O CI roda à parte e não segura o release: confira os dois com `gh run list`.
 
 ## Testes
 - Rust, sempre um crate e com filtro: `make test CRATE=<crate> FILTRO=<filtro>` ou `cargo nextest run -p <crate> <filtro>`. Sem `CRATE`, o `make test` falha.
