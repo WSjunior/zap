@@ -87,6 +87,10 @@ jobs:
         run: |
           $env:PKG_CONFIG = "$env:GST\Library\bin\pkg-config.exe"
           $env:PKG_CONFIG_PATH = "$env:GST\Library\lib\pkgconfig"
+          # O OpenSSL configura com o Perl completo do Strawberry; o do Git, que vem antes no
+          # PATH, não tem o Locale::Maketext::Simple.
+          $env:PERL = 'C:\Strawberry\perl\bin\perl.exe'
+          if (-not (Test-Path $env:PERL)) { throw "Strawberry Perl ausente em $env:PERL" }
           cargo build --profile dist --locked -p zap -p zap-cliente
       - name: Pacote
         shell: pwsh
