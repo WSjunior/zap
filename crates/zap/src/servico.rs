@@ -39,7 +39,7 @@ use crate::pastas::{
 };
 use crate::ponte::Ponte;
 
-/// `zap serve`.
+/// `zap serve`: conecta a conta, grava o histórico e atende a API local no socket da conta.
 #[derive(Debug, Parser)]
 struct ArgsServe {
     /// Pasta de dados.

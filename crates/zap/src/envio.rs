@@ -28,7 +28,7 @@ const ESPERA_PADRAO: &str = "30s";
 /// subir o arquivo).
 const LIMITE_ARQUIVO: u64 = 100 << 20;
 
-/// `zap send`.
+/// `zap send`: envia o texto lido da entrada padrão pela conta.
 #[derive(Debug, Parser)]
 struct ArgsSend {
     /// Pasta de dados.
@@ -49,7 +49,7 @@ struct ArgsSend {
     arquivo: String,
 }
 
-/// `zap avisar`.
+/// `zap avisar`: envia um aviso ao dono da conta de agente, com o texto da entrada padrão.
 #[derive(Debug, Parser)]
 struct ArgsAvisar {
     /// Pasta de dados raiz.
@@ -69,7 +69,14 @@ struct ArgsAvisar {
     arquivo: String,
 }
 
-/// `zap agentes status`.
+/// A ajuda do `zap agentes`.
+const USO_AGENTES: &str = "\
+zap agentes status [--conta <nome>] [--data <pasta>]
+  Estatísticas de envio da conta de agente, em JSON. --conta: a conta de agente, quando há
+  mais de uma. A configuração (dono, autorizados, grupos) fica em zap contas agente <nome>.
+";
+
+/// `zap agentes status`: estatísticas de envio da conta de agente, em JSON.
 #[derive(Debug, Parser)]
 struct ArgsAgentes {
     /// Pasta de dados raiz.
@@ -214,6 +221,10 @@ pub(crate) fn agentes(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
         ));
     };
     match sub.as_str() {
+        "help" | "-h" | "--help" => {
+            ctx.saida.write_all(USO_AGENTES.as_bytes())?;
+            Ok(())
+        }
         "configurar" => Err(ErroCli::Mensagem(
             "o destino dos avisos é o dono da conta de agente: zap contas agente <nome> --dono \
              <número>"
@@ -724,6 +735,15 @@ mod tests {
             r.erro.contains(texto(&socket_da_conta(raiz.path(), "bot"))),
             "{r:?}"
         );
+    }
+
+    #[test]
+    fn agentes_help_mostra_o_uso_na_saida_padrao_com_codigo_0() {
+        for pedido in ["help", "-h", "--help"] {
+            let r = rodar(&["agentes", pedido], "", &[], &SocketFalso::default());
+            assert_eq!((r.codigo, r.erro.as_str()), (0, ""), "{pedido}");
+            assert!(r.saida.contains("zap agentes status"), "{pedido}: {r:?}");
+        }
     }
 
     #[test]

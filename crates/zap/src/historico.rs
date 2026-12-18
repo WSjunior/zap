@@ -16,7 +16,7 @@ use crate::pastas::{caminho_chave, caminhos_conta};
 /// Tamanho máximo, em bytes, do texto buscado.
 const MAXIMO_BUSCA: usize = 500;
 
-/// `zap historico`.
+/// `zap historico`: conversas e mensagens do histórico em JSON, só leitura e sem conectar.
 #[derive(Debug, Parser)]
 struct ArgsHistorico {
     /// Pasta base de dados.

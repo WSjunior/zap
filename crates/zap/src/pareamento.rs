@@ -29,7 +29,7 @@ pub(crate) const SILENCIO_HISTORICO: Duration = Duration::from_secs(60);
 /// Espera máxima pelo histórico.
 pub(crate) const MAXIMO_HISTORICO: Duration = Duration::from_mins(15);
 
-/// `zap pair`.
+/// `zap pair`: vincula a conta pelo código de pareamento (só na primeira vez), com o serviço parado.
 #[derive(Debug, Parser)]
 struct ArgsPair {
     /// Pasta de dados.

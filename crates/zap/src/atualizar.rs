@@ -35,6 +35,7 @@ const CAMINHO_AVISOS: &str = "/org/freedesktop/Notifications";
 /// A chave do botão "Atualizar".
 const ACAO_ATUALIZAR: &str = "atualizar";
 
+/// `zap atualizar`: instala a versão nova do release, se houver.
 #[derive(Debug, Parser)]
 struct ArgsAtualizar {
     /// Só avisa da versão nova, com o botão que instala.

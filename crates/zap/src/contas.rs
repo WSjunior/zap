@@ -26,7 +26,7 @@ const USO: &str = "uso: zap contas [listar | adicionar [nome] [--agente --dono <
 /// Quanto o serviço da conta nova pode levar para atender no socket.
 const ESPERA_SERVICO: Duration = Duration::from_secs(20);
 
-/// `zap contas`.
+/// `zap contas`: lista, cria, remove e marca como de agente as contas deste computador.
 #[derive(Debug, Parser)]
 struct ArgsContas {
     /// O que fazer: listar, adicionar, remover ou agente.

@@ -17,7 +17,7 @@ use crate::pastas::{caminho_chave, caminho_configuracao, caminhos, caminhos_cont
 /// O nome do cliente nativo (`crates/zap-cliente/`).
 const BINARIO_CLIENTE: &str = "zap-cliente";
 
-/// `zap tray`.
+/// `zap tray`: ícone na bandeja com o contador de não lidas, as notificações e a janela.
 #[derive(Debug, Parser)]
 struct ArgsTray {
     /// Pasta de dados.
@@ -28,7 +28,7 @@ struct ArgsTray {
     cliente: String,
 }
 
-/// `zap abrir`.
+/// `zap abrir`: abre a janela da conta ou a traz para a frente.
 #[derive(Debug, Parser)]
 struct ArgsAbrir {
     /// Conta da janela; cada conta tem a sua.

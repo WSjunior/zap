@@ -8,14 +8,15 @@ dados separados: a pessoal em ~/.local/share/zap/, as outras em ~/.local/share/z
 Os outros comandos pedem envio ao serviço da conta.
 
 COMANDOS
-  zap avisar --agente <nome>         Envia um aviso ao dono da conta de agente, por ela. Texto
-                                    por stdin. --conta <nome>: a conta de agente, quando há
-                                    mais de uma.
-                                    --arquivo <caminho>: manda imagem, vídeo, áudio ou documento
-                                    (tipo pela extensão, até 100 MB); o stdin vira a legenda
-                                    e pode ser vazio (< /dev/null).
-  zap agentes status [--conta <nome>]  Consulta as estatísticas da conta de agente.
-  pair, serve, send, sql e abrir aceitam --conta <nome>; o padrão é pessoal.
+  Os comandos aceitam --conta <nome>; o padrão é pessoal. No historico ela é obrigatória;
+  no avisar e no agentes, é a conta de agente (necessária só quando há mais de uma).
+
+  zap avisar --agente <nome>       Envia um aviso ao dono da conta de agente, por ela. Texto
+                                   por stdin.
+                                   --arquivo <caminho>: manda imagem, vídeo, áudio ou documento
+                                   (tipo pela extensão, até 100 MB); o stdin vira a legenda
+                                   e pode ser vazio (< /dev/null).
+  zap agentes status               Estatísticas de envio da conta de agente, em JSON.
   zap contas                       Lista as contas deste computador e a situação de cada uma.
   zap contas adicionar [nome]      Cria outra conta e liga o serviço dela (zap@<nome>); o
                                    QR code aparece em zap abrir --conta <nome>.
@@ -36,6 +37,8 @@ COMANDOS
                                    conversa/contato (sem diferenciar acento e maiúscula).
                                    Nome ambíguo lista as opções e não envia.
                                    --espera 30s: quanto aguardar o serve aparecer.
+                                   --arquivo <caminho>: só numa conta de agente, como no
+                                   avisar; o stdin vira a legenda.
                                    Ex.: echo "Bom dia" | zap send --to "Teste"
                                         zap send --to 120363000000000000@g.us < msg.txt
   zap tray                         Ícone na barra com contador de não lidas, notificações e a
@@ -53,6 +56,8 @@ COMANDOS
                                    --conversa JID [--enquetes] [--id ID] inclui votos/nomes.
                                    --limite 1..200 --antes SEQ: paginação; veja antes/fim.
                                    --q e --enquetes filtram a página, não o banco inteiro.
+                                   --id <ID da ligação> --detalhe: inclui as falas da
+                                   transcrição em chamada.itens.
   zap sql "<SELECT>"               Consulta o histórico (somente leitura).
                                    --tsv  saída por tabulação   --limite N  (padrão 1000)
                                    Vários comandos (a; b): vale o resultado do último.
@@ -60,11 +65,33 @@ COMANDOS
                                    ligação em andamento acabar). --avisar: só mostra a
                                    notificação com o botão Atualizar; é o que o
                                    zap-atualizar.timer roda uma vez por dia.
-  zap help                         Esta ajuda.
+  zap version                      A versão instalada (também --version).
+  zap help                         Esta ajuda. Cada comando tem a sua: zap <comando> --help.
 
   Todos aceitam --data <pasta> (padrão: $XDG_DATA_HOME/zap, ou ~/.local/share/zap).
   A API de cada conta fica só no socket zap.sock da pasta dela. O histórico é cifrado com a
   chave em $XDG_CONFIG_HOME/zap/chave (ou ~/.config/zap/chave), a mesma de todas as contas.
+
+API LOCAL (para programas e agentes)
+  Cada conta atende HTTP no socket zap.sock da pasta dela, que só o seu usuário abre:
+  ~/.local/share/zap/zap.sock (pessoal) e ~/.local/share/zap/contas/<nome>/zap.sock. O host
+  da URL é ignorado; as respostas são JSON e o erro vem em {"erro": "..."}.
+    curl --unix-socket ~/.local/share/zap/zap.sock http://zap/status
+  GET  /status                     {conectado, sincronizado, jid, lid}: se a conta está em dia.
+  POST /enviar                     {"para": "<JID>", "texto": "...", "chave": "..."}. A chave
+                                   (até 200 bytes) faz o envio sair uma vez só: repetida,
+                                   devolve o primeiro envio. Nome e número são resolvidos
+                                   pelo zap send, não pela rota.
+  GET  /eventos                    Fluxo SSE (text/event-stream) das mensagens e mudanças.
+  GET  /api/conversas              As conversas (?arquivadas=1: as arquivadas).
+  GET  /api/conversas/<JID>/mensagens?antes=&limite=   Uma página de mensagens.
+  GET  /api/busca?q=<texto>[&conversa=<JID>]           Busca no histórico.
+  GET  /api/conversas/<JID>/mensagens/<ID>/midia       O arquivo da mídia da mensagem.
+  /agente/*                        A fila de pedidos da conta de agente: iniciar, pendentes,
+                                   assumir, concluir, enviar, arquivo, aprovacoes, midia.
+                                   O que cada uma faz: README, "Integrações opcionais".
+  Só para ler, prefira o zap historico e o zap sql: funcionam com o serviço parado e não
+  marcam nada como lido.
 
 CONFIGURAÇÃO ~/.config/zap/config.toml (ou $XDG_CONFIG_HOME/zap/config.toml)
   Opcional. O serve lê o arquivo ao subir; o modelo é o config.exemplo.toml.

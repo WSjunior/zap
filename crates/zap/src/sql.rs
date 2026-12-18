@@ -9,7 +9,7 @@ use crate::leitura::abrir_leitura;
 use crate::pastas::{caminho_chave, caminhos_conta};
 use crate::sql_formato::{formatar_tabela, formatar_tsv};
 
-/// `zap sql`.
+/// `zap sql`: consulta o histórico em modo leitura; tabelas e exemplos no `zap help`.
 #[derive(Debug, Parser)]
 struct ArgsSql {
     /// Pasta de dados.
