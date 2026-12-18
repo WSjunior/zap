@@ -10,7 +10,8 @@ Uso, a partir da raiz do repositório (precisa do Pillow):
     python3 crates/zap-tray/icones/gerar.py
 
 Grava os PNG na pasta deste script; o `zap-tray` os embute com `include_bytes!` e o `Makefile`
-instala o `base.png` como ícone do aplicativo.
+instala o `base.png` como ícone do aplicativo. O `desktop/zap.ico` (16 a 256 px) é o mesmo balão
+verde, para os executáveis e o atalho do Windows.
 """
 
 from pathlib import Path
@@ -100,9 +101,16 @@ def gravar(imagem: Image.Image, nome: str) -> None:
     imagem.resize((LADO, LADO), Image.Resampling.LANCZOS).save(PASTA / nome, optimize=True)
 
 
+def gravar_ico(imagem: Image.Image) -> None:
+    lados = (16, 24, 32, 48, 64, 128, 256)
+    destino = PASTA.parents[2] / "desktop" / "zap.ico"
+    imagem.save(destino, sizes=[(lado, lado) for lado in lados])
+
+
 def main() -> None:
     verde = balao(VERDE)
     gravar(verde, "base.png")
+    gravar_ico(verde)
     gravar(balao(CINZA), "cinza.png")
     for n in range(1, 100):
         gravar(contador(verde, str(n)), f"n{n}.png")

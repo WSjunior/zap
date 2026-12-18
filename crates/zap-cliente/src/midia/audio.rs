@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 use std::io::{Cursor, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,7 +28,7 @@ pub(crate) enum ErroAudio {
 
 /// Converte qualquer áudio para WAV PCM pelo `ffmpeg`.
 pub(crate) fn para_wav(dados: &[u8]) -> Result<Vec<u8>, ErroAudio> {
-    let mut filho = Command::new("ffmpeg")
+    let mut filho = crate::processo::comando("ffmpeg")
         .args([
             "-hide_banner",
             "-loglevel",

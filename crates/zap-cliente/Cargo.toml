@@ -32,5 +32,8 @@ zap-api.workspace = true
 zap-regras.workspace = true
 zap-sock.workspace = true
 
+[build-dependencies]
+winresource.workspace = true
+
 [lints]
 workspace = true

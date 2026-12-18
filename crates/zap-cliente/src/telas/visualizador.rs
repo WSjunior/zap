@@ -471,6 +471,13 @@ impl Zap {
             self.avisar("A imagem ainda está carregando", cx);
             return;
         };
+        // No Windows o gpui põe a imagem na área de transferência; no Linux ele só põe texto.
+        #[cfg(windows)]
+        {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_image(&imagem));
+            self.avisar("Imagem copiada", cx);
+        }
+        #[cfg(not(windows))]
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_spawn(async move {

@@ -1,8 +1,9 @@
 //! Pastas e arquivos de cada conta: a pasta de dados pela especificação XDG, os arquivos dentro
 //! dela e o arquivo da chave do histórico.
 
-use std::fs::{self, DirBuilder};
+use std::fs::DirBuilder;
 use std::io;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
@@ -18,20 +19,30 @@ pub(crate) struct Caminhos {
 }
 
 /// A pasta de dados do usuário: `$XDG_DATA_HOME/zap`, ou `~/.local/share/zap` quando a variável
-/// falta ou não é um caminho absoluto (a especificação manda ignorar o relativo).
+/// falta ou não é um caminho absoluto (a especificação manda ignorar o relativo). No Windows,
+/// `%LOCALAPPDATA%\zap`.
 pub(crate) fn pasta_dados(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
-    pasta_xdg(ambiente, "XDG_DATA_HOME", &[".local", "share"])
+    pasta_xdg(
+        ambiente,
+        "XDG_DATA_HOME",
+        "LOCALAPPDATA",
+        &[".local", "share"],
+    )
 }
 
 /// O arquivo da chave do histórico, uma só para todas as contas: `$XDG_CONFIG_HOME/zap/chave`, ou
-/// `~/.config/zap/chave`, com a mesma regra da pasta de dados.
+/// `~/.config/zap/chave`, com a mesma regra da pasta de dados (no Windows, `%APPDATA%\zap\chave`).
 pub(crate) fn caminho_chave(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
-    pasta_xdg(ambiente, "XDG_CONFIG_HOME", &[".config"]).join("chave")
+    pasta_configuracao(ambiente).join("chave")
 }
 
 /// O `config.toml` do usuário, ao lado da chave.
 pub(crate) fn caminho_configuracao(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
-    pasta_xdg(ambiente, "XDG_CONFIG_HOME", &[".config"]).join(Configuracao::ARQUIVO)
+    pasta_configuracao(ambiente).join(Configuracao::ARQUIVO)
+}
+
+fn pasta_configuracao(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+    pasta_xdg(ambiente, "XDG_CONFIG_HOME", "APPDATA", &[".config"])
 }
 
 /// Os arquivos da `conta` (a `pessoal` na raiz, as outras em `contas/<nome>`).
@@ -57,28 +68,38 @@ pub(crate) fn caminhos(pasta: PathBuf) -> Caminhos {
 /// # Errors
 ///
 /// A falha do sistema ao criar ou ao acertar a permissão.
+/// No Windows a pasta herda a permissão da pasta do usuário.
 pub(crate) fn garantir_pasta(pasta: &Path) -> io::Result<()> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(pasta)?;
-    fs::set_permissions(pasta, fs::Permissions::from_mode(0o700))
+    let mut criar = DirBuilder::new();
+    criar.recursive(true);
+    #[cfg(unix)]
+    criar.mode(0o700);
+    criar.create(pasta)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(pasta, std::fs::Permissions::from_mode(0o700))?;
+    Ok(())
 }
 
+/// A pasta `zap` em `variavel` (XDG) ou, sem ela, no `padrao` dentro do `HOME`. No Windows, em
+/// `windows` (a pasta do perfil) e nunca no XDG: a chave e o endereço da API não têm permissão
+/// própria lá e dependem de a pasta ser do perfil, que só o usuário lê.
 fn pasta_xdg(
     ambiente: &dyn Fn(&str) -> Option<String>,
     variavel: &str,
+    windows: &str,
     padrao: &[&str],
 ) -> PathBuf {
-    let base = ambiente(variavel)
-        .map(PathBuf::from)
-        .filter(|base| base.is_absolute())
-        .unwrap_or_else(|| {
-            padrao.iter().fold(
-                PathBuf::from(ambiente("HOME").unwrap_or_default()),
-                |p, parte| p.join(parte),
-            )
-        });
+    let absoluta = |nome: &str| {
+        ambiente(nome)
+            .map(PathBuf::from)
+            .filter(|base| base.is_absolute())
+    };
+    let base = absoluta(if cfg!(windows) { windows } else { variavel }).unwrap_or_else(|| {
+        padrao.iter().fold(
+            PathBuf::from(ambiente("HOME").unwrap_or_default()),
+            |p, parte| p.join(parte),
+        )
+    });
     base.join("zap")
 }
 

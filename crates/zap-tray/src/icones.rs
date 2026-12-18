@@ -1,6 +1,7 @@
 //! Ícones embutidos no binário: o cinza sem conexão, o base sem não lidas e um por contagem, de 1
 //! a 99 e "99+".
 
+#[cfg(unix)]
 use ksni::Icon;
 
 /// Monta a tabela dos ícones de 1 a 99 a partir dos números.
@@ -39,9 +40,15 @@ impl Icone {
     }
 }
 
+/// Decodifica o PNG em RGBA de 8 bits.
+pub(crate) fn rgba(png: &[u8]) -> Result<image::RgbaImage, image::ImageError> {
+    Ok(image::load_from_memory_with_format(png, image::ImageFormat::Png)?.into_rgba8())
+}
+
 /// Converte o PNG no pixmap do StatusNotifierItem (ARGB32 em ordem de rede).
+#[cfg(unix)]
 pub(crate) fn pixmap(png: &[u8]) -> Result<Icon, image::ImageError> {
-    let imagem = image::load_from_memory_with_format(png, image::ImageFormat::Png)?.into_rgba8();
+    let imagem = rgba(png)?;
     let (largura, altura) = imagem.dimensions();
     let mut data = imagem.into_raw();
     for pixel in data.as_chunks_mut::<4>().0 {
@@ -69,6 +76,7 @@ mod tests {
         assert!(Icone::Contador(100).png() == include_bytes!("../icones/n99mais.png"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn pixmap_troca_rgba_por_argb() {
         let mut png = Vec::new();
@@ -84,9 +92,9 @@ mod tests {
 
     #[test]
     fn icones_embutidos_tem_64_por_64() {
-        let icone = pixmap(Icone::Contador(5).png()).expect("pixmap");
+        let icone = rgba(Icone::Contador(5).png()).expect("RGBA");
         assert_eq!(
-            (icone.width, icone.height, icone.data.len()),
+            (icone.width(), icone.height(), icone.as_raw().len()),
             (64, 64, 64 * 64 * 4)
         );
     }

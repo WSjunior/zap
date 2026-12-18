@@ -5,14 +5,11 @@
 //! notificação com o botão "Atualizar", e nada muda até o clique. A instalação reinicia os
 //! serviços, então a ligação em andamento adia a atualização.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
 use clap::Parser;
-use futures_util::StreamExt;
-use zbus::zvariant::Value;
 
 use zap_api::StatusConexao;
 use zap_sock::{Cliente, listar_contas};
@@ -30,10 +27,7 @@ const ESPERA_CLIQUE: Duration = Duration::from_hours(20);
 /// Quanto cada serviço tem para dizer se está numa ligação.
 const PRAZO_STATUS: Duration = Duration::from_secs(5);
 
-const SERVICO_AVISOS: &str = "org.freedesktop.Notifications";
-const CAMINHO_AVISOS: &str = "/org/freedesktop/Notifications";
-/// A chave do botão "Atualizar".
-const ACAO_ATUALIZAR: &str = "atualizar";
+use self::avisos::Avisos;
 
 /// `zap atualizar`: instala a versão nova do release, se houver.
 #[derive(Debug, Parser)]
@@ -83,15 +77,11 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
 /// A notificação com o botão "Atualizar" e, no clique, a instalação. A ligação em andamento
 /// troca o texto da notificação e espera outro clique.
 async fn avisar(tag: &str, prefixo: &Path, sockets: &[(String, PathBuf)]) -> Result<(), ErroCli> {
-    let avisos = Avisos::conectar().await.map_err(erro_avisos)?;
+    let avisos = Avisos::conectar().await?;
     let titulo = format!("zap {tag} disponível");
     let mut corpo = format!("Você está na v{VERSAO}. Atualizar reinicia o zap.");
     loop {
-        if !avisos
-            .perguntar(&titulo, &corpo)
-            .await
-            .map_err(erro_avisos)?
-        {
+        if !avisos.perguntar(&titulo, &corpo).await? {
             return Ok(());
         }
         if let Some(conta) = em_ligacao(sockets) {
@@ -103,10 +93,7 @@ async fn avisar(tag: &str, prefixo: &Path, sockets: &[(String, PathBuf)]) -> Res
             Ok(()) => (format!("zap atualizado para {tag}"), String::new()),
             Err(erro) => ("A atualização do zap falhou".to_owned(), erro.to_string()),
         };
-        avisos
-            .informar(&titulo, &corpo)
-            .await
-            .map_err(erro_avisos)?;
+        avisos.informar(&titulo, &corpo).await?;
         return resultado;
     }
 }
@@ -132,8 +119,10 @@ fn prefixo(executavel: &Path) -> Option<&Path> {
 
 /// O endereço final de `releases/latest`, que o GitHub manda para a tag da última versão.
 fn ultima_versao() -> Result<String, ErroCli> {
+    // O Windows 10 em diante traz o `curl.exe`.
+    let nulo = if cfg!(windows) { "NUL" } else { "/dev/null" };
     let saida = Command::new("curl")
-        .args(["-fsSIL", "-o", "/dev/null", "-w", "%{url_effective}"])
+        .args(["-fsSIL", "-o", nulo, "-w", "%{url_effective}"])
         .arg(format!("https://github.com/{REPO}/releases/latest"))
         .output()?;
     if !saida.status.success() {
@@ -147,6 +136,7 @@ fn ultima_versao() -> Result<String, ErroCli> {
 
 /// Roda o `instalar.sh` da `tag` no `prefixo`: ele baixa o pacote, confere o checksum, copia e
 /// reinicia os serviços.
+#[cfg(not(windows))]
 fn instalar(tag: &str, prefixo: &Path) -> Result<(), ErroCli> {
     let script = format!("https://raw.githubusercontent.com/{REPO}/{tag}/instalar.sh");
     let status = Command::new("bash")
@@ -163,6 +153,31 @@ fn instalar(tag: &str, prefixo: &Path) -> Result<(), ErroCli> {
     } else {
         Err(ErroCli::Mensagem(format!(
             "o instalar.sh saiu com {status}"
+        )))
+    }
+}
+
+/// No Windows, o `instalar.ps1` da `tag`, pelo PowerShell: ele encerra o zap, troca os
+/// arquivos e sobe os serviços de novo.
+#[cfg(windows)]
+fn instalar(tag: &str, prefixo: &Path) -> Result<(), ErroCli> {
+    let script = format!("https://raw.githubusercontent.com/{REPO}/{tag}/instalar.ps1");
+    let status = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "irm $env:ZAP_INSTALADOR | iex",
+        ])
+        .env("ZAP_INSTALADOR", script)
+        .env("PREFIX", prefixo)
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(ErroCli::Mensagem(format!(
+            "o instalar.ps1 saiu com {status}"
         )))
     }
 }
@@ -190,92 +205,162 @@ fn em_ligacao(sockets: &[(String, PathBuf)]) -> Option<String> {
     })
 }
 
-fn erro_avisos(erro: zbus::Error) -> ErroCli {
-    ErroCli::Mensagem(format!("notificações do desktop: {erro}"))
-}
-
 /// As notificações do desktop pela sessão do D-Bus.
-struct Avisos {
-    proxy: zbus::Proxy<'static>,
+#[cfg(not(windows))]
+mod avisos {
+    use std::collections::HashMap;
+
+    use futures_util::StreamExt;
+    use zbus::zvariant::Value;
+
+    use super::ESPERA_CLIQUE;
+    use crate::cli::ErroCli;
+
+    const SERVICO_AVISOS: &str = "org.freedesktop.Notifications";
+    const CAMINHO_AVISOS: &str = "/org/freedesktop/Notifications";
+    /// A chave do botão "Atualizar".
+    const ACAO_ATUALIZAR: &str = "atualizar";
+
+    fn erro_avisos(erro: zbus::Error) -> ErroCli {
+        ErroCli::Mensagem(format!("notificações do desktop: {erro}"))
+    }
+
+    /// As notificações do desktop pela sessão do D-Bus.
+    pub(super) struct Avisos {
+        proxy: zbus::Proxy<'static>,
+    }
+
+    impl Avisos {
+        pub(super) async fn conectar() -> Result<Self, ErroCli> {
+            Self::conectar_dbus().await.map_err(erro_avisos)
+        }
+
+        /// Mostra a notificação com o botão "Atualizar" e espera: `true` no clique, `false` quando
+        /// ela sai sem clique ou o tempo de espera acaba.
+        pub(super) async fn perguntar(&self, titulo: &str, corpo: &str) -> Result<bool, ErroCli> {
+            self.perguntar_dbus(titulo, corpo)
+                .await
+                .map_err(erro_avisos)
+        }
+
+        /// Mostra uma notificação sem botão.
+        pub(super) async fn informar(&self, titulo: &str, corpo: &str) -> Result<(), ErroCli> {
+            self.notificar(titulo, corpo, &[], -1)
+                .await
+                .map(drop)
+                .map_err(erro_avisos)
+        }
+
+        async fn conectar_dbus() -> zbus::Result<Self> {
+            let conexao = zbus::Connection::session().await?;
+            let proxy =
+                zbus::Proxy::new(&conexao, SERVICO_AVISOS, CAMINHO_AVISOS, SERVICO_AVISOS).await?;
+            Ok(Self { proxy })
+        }
+
+        async fn perguntar_dbus(&self, titulo: &str, corpo: &str) -> zbus::Result<bool> {
+            // Ouvidos antes do `Notify`: o clique não chega antes da escuta.
+            let mut invocadas = self.proxy.receive_signal("ActionInvoked").await?;
+            let mut fechadas = self.proxy.receive_signal("NotificationClosed").await?;
+            let id = self
+                .notificar(titulo, corpo, &[ACAO_ATUALIZAR, "Atualizar"], 0)
+                .await?;
+            let espera = async {
+                loop {
+                    tokio::select! {
+                        Some(sinal) = invocadas.next() => {
+                            if let Ok((de, chave)) = sinal.body().deserialize::<(u32, String)>()
+                                && de == id && chave == ACAO_ATUALIZAR
+                            {
+                                return true;
+                            }
+                        }
+                        Some(sinal) = fechadas.next() => {
+                            if let Ok((de, _motivo)) = sinal.body().deserialize::<(u32, u32)>()
+                                && de == id
+                            {
+                                return false;
+                            }
+                        }
+                        else => return false,
+                    }
+                }
+            };
+            let clicou = tokio::time::timeout(ESPERA_CLIQUE, espera)
+                .await
+                .unwrap_or(false);
+            // Some com o clique ou o fim da espera; a que já saiu não tem o que fechar.
+            let _ = self
+                .proxy
+                .call::<_, _, ()>("CloseNotification", &(id,))
+                .await;
+            Ok(clicou)
+        }
+
+        async fn notificar(
+            &self,
+            titulo: &str,
+            corpo: &str,
+            acoes: &[&str],
+            prazo: i32,
+        ) -> zbus::Result<u32> {
+            let dicas = HashMap::from([("desktop-entry", Value::from("zap"))]);
+            self.proxy
+                .call(
+                    "Notify",
+                    &(
+                        "zap",
+                        0_u32,
+                        "zappessoal",
+                        titulo,
+                        corpo,
+                        acoes,
+                        dicas,
+                        prazo,
+                    ),
+                )
+                .await
+        }
+    }
 }
 
-impl Avisos {
-    async fn conectar() -> zbus::Result<Self> {
-        let conexao = zbus::Connection::session().await?;
-        let proxy =
-            zbus::Proxy::new(&conexao, SERVICO_AVISOS, CAMINHO_AVISOS, SERVICO_AVISOS).await?;
-        Ok(Self { proxy })
+/// As notificações do Windows (toast), pelas do ícone da bandeja.
+#[cfg(windows)]
+mod avisos {
+    use super::ESPERA_CLIQUE;
+    use crate::cli::ErroCli;
+
+    fn erro_avisos(erro: impl std::fmt::Display) -> ErroCli {
+        ErroCli::Mensagem(format!("notificações do Windows: {erro}"))
     }
 
-    /// Mostra a notificação com o botão "Atualizar" e espera: `true` no clique, `false` quando
-    /// ela sai sem clique ou o tempo de espera acaba.
-    async fn perguntar(&self, titulo: &str, corpo: &str) -> zbus::Result<bool> {
-        // Ouvidos antes do `Notify`: o clique não chega antes da escuta.
-        let mut invocadas = self.proxy.receive_signal("ActionInvoked").await?;
-        let mut fechadas = self.proxy.receive_signal("NotificationClosed").await?;
-        let id = self
-            .notificar(titulo, corpo, &[ACAO_ATUALIZAR, "Atualizar"], 0)
-            .await?;
-        let espera = async {
-            loop {
-                tokio::select! {
-                    Some(sinal) = invocadas.next() => {
-                        if let Ok((de, chave)) = sinal.body().deserialize::<(u32, String)>()
-                            && de == id && chave == ACAO_ATUALIZAR
-                        {
-                            return true;
-                        }
-                    }
-                    Some(sinal) = fechadas.next() => {
-                        if let Ok((de, _motivo)) = sinal.body().deserialize::<(u32, u32)>()
-                            && de == id
-                        {
-                            return false;
-                        }
-                    }
-                    else => return false,
-                }
-            }
-        };
-        let clicou = tokio::time::timeout(ESPERA_CLIQUE, espera)
+    /// O toast do Windows não precisa de conexão: a struct só segura o lugar da do D-Bus.
+    pub(super) struct Avisos;
+
+    impl Avisos {
+        pub(super) async fn conectar() -> Result<Self, ErroCli> {
+            Ok(Self)
+        }
+
+        /// Mostra o toast com o botão "Atualizar" e espera: `true` no clique.
+        pub(super) async fn perguntar(&self, titulo: &str, corpo: &str) -> Result<bool, ErroCli> {
+            let (titulo, corpo) = (titulo.to_owned(), corpo.to_owned());
+            tokio::task::spawn_blocking(move || {
+                zap_tray::perguntar_atualizacao(&titulo, &corpo, ESPERA_CLIQUE)
+            })
             .await
-            .unwrap_or(false);
-        // Some com o clique ou o fim da espera; a que já saiu não tem o que fechar.
-        let _ = self
-            .proxy
-            .call::<_, _, ()>("CloseNotification", &(id,))
-            .await;
-        Ok(clicou)
-    }
+            .map_err(erro_avisos)?
+            .map_err(erro_avisos)
+        }
 
-    /// Mostra uma notificação sem botão.
-    async fn informar(&self, titulo: &str, corpo: &str) -> zbus::Result<()> {
-        self.notificar(titulo, corpo, &[], -1).await.map(drop)
-    }
-
-    async fn notificar(
-        &self,
-        titulo: &str,
-        corpo: &str,
-        acoes: &[&str],
-        prazo: i32,
-    ) -> zbus::Result<u32> {
-        let dicas = HashMap::from([("desktop-entry", Value::from("zap"))]);
-        self.proxy
-            .call(
-                "Notify",
-                &(
-                    "zap",
-                    0_u32,
-                    "zappessoal",
-                    titulo,
-                    corpo,
-                    acoes,
-                    dicas,
-                    prazo,
-                ),
-            )
-            .await
+        /// Mostra um toast sem botão.
+        pub(super) async fn informar(&self, titulo: &str, corpo: &str) -> Result<(), ErroCli> {
+            let (titulo, corpo) = (titulo.to_owned(), corpo.to_owned());
+            tokio::task::spawn_blocking(move || zap_tray::informar(&titulo, &corpo))
+                .await
+                .map_err(erro_avisos)?
+                .map_err(erro_avisos)
+        }
     }
 }
 

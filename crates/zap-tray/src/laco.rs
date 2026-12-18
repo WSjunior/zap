@@ -3,7 +3,10 @@
 //! Threads:
 //! - a que chama [`rodar`] roda o laço do núcleo, com o histórico aberto em modo leitura a cada
 //!   contagem (no máximo uma a cada 500 ms) e a cada notificação;
-//! - `zap-tray-dbus`: runtime tokio de uma thread com o ícone (`ksni`) e as notificações (`zbus`);
+//! - `zap-tray-dbus`, no Linux: runtime tokio de uma thread com o ícone (`ksni`) e as
+//!   notificações (`zbus`);
+//! - `zap-tray-win32`, no Windows: a fila de mensagens com o ícone (`tray-icon`) e os toasts
+//!   (`crate::bandeja_win`);
 //! - `zap-tray-eventos`: a escuta do SSE de `/eventos`, com reconexão a cada 5 s (`zap-sock`);
 //! - `zap-tray-socket`: os pedidos ao socket, um por vez, para uma chamada lenta não travar o
 //!   menu.
@@ -16,16 +19,23 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+#[cfg(unix)]
 use ksni::TrayMethods;
+#[cfg(unix)]
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use zap_api::{CorpoChamada, RespostaOk, ResumoConversa};
 use zap_historico::{Chave, ErroHistorico, Historico};
 use zap_sock::{Cliente, ErroSock, Notificacao, Parada};
 
-use crate::avisos::{Aviso, ComandoAviso, Notificador};
+#[cfg(unix)]
+use crate::avisos::Notificador;
+use crate::avisos::{Aviso, ComandoAviso};
+#[cfg(unix)]
 use crate::bandeja::Bandeja;
-use crate::janela::{Hyprland, Janela, procurar_no_path};
+#[cfg(windows)]
+use crate::bandeja_win::atender as atender_bandeja;
+use crate::janela::{DesktopReal, Janela, escopo_proprio};
 use crate::nucleo::{Entrada, Fluxo, Nucleo, Pedido, Portas, Visual};
 
 /// Prazo das chamadas do modo anônimo.
@@ -48,7 +58,8 @@ pub struct Opcoes {
     pub chave: Chave,
     /// O binário do `zap-cliente`; sem ele, "Abrir zap" só registra o erro.
     pub cliente: Option<PathBuf>,
-    /// O PNG que as notificações mostram (o [`crate::ICONE_BASE`] gravado num arquivo).
+    /// O PNG que as notificações mostram (o [`crate::ICONE_BASE`] gravado num arquivo); no
+    /// Windows, o ícone registrado com o AUMID dos toasts.
     pub icone_notificacao: PathBuf,
     /// O fuso do "Pausar até amanhã".
     pub fuso: TimeZone,
@@ -57,34 +68,61 @@ pub struct Opcoes {
 /// Falha que impede o tray de partir.
 #[derive(Debug, thiserror::Error)]
 pub enum ErroTray {
-    /// A thread ou o runtime do D-Bus não subiu.
-    #[error("não foi possível iniciar a thread do D-Bus: {0}")]
+    /// A thread ou o runtime do D-Bus (no Windows, a thread da bandeja) não subiu.
+    #[cfg_attr(unix, error("não foi possível iniciar a thread do D-Bus: {0}"))]
+    #[cfg_attr(windows, error("não foi possível iniciar a thread da bandeja: {0}"))]
     Thread(#[source] io::Error),
     /// O ícone não entrou na bandeja (sem D-Bus de sessão ou sem `StatusNotifierWatcher`).
+    #[cfg(unix)]
     #[error("não foi possível pôr o ícone na bandeja: {0}")]
     Bandeja(#[source] ksni::Error),
-    /// A thread do D-Bus parou antes de responder.
-    #[error("a thread do D-Bus parou antes de pôr o ícone na bandeja")]
+    /// O Windows recusou o ícone na área de notificação.
+    #[cfg(windows)]
+    #[error("não foi possível pôr o ícone na bandeja: {0}")]
+    Bandeja(#[source] tray_icon::Error),
+    /// A thread do D-Bus (no Windows, a da bandeja) parou antes de responder.
+    #[cfg_attr(unix, error("a thread do D-Bus parou antes de pôr o ícone na bandeja"))]
+    #[cfg_attr(windows, error("a thread da bandeja parou antes de pôr o ícone"))]
     DbusParou,
 }
+
+/// O nome da thread do ícone e das notificações.
+#[cfg(unix)]
+const THREAD_BANDEJA: &str = "zap-tray-dbus";
+/// O nome da thread do ícone e das notificações.
+#[cfg(windows)]
+const THREAD_BANDEJA: &str = "zap-tray-win32";
+
+/// O lado do laço do canal de comandos da thread da bandeja.
+#[cfg(unix)]
+type EnvioBandeja = UnboundedSender<ComandoBandeja>;
+/// O lado do laço do canal de comandos da thread da bandeja.
+#[cfg(windows)]
+type EnvioBandeja = crate::bandeja_win::Envio;
 
 /// Põe o ícone na bandeja e só volta quando o usuário escolhe "Sair do ícone".
 ///
 /// # Errors
 ///
-/// [`ErroTray::Thread`] quando a thread ou o runtime do D-Bus não sobe, [`ErroTray::Bandeja`]
-/// quando o ícone não entra na bandeja e [`ErroTray::DbusParou`] quando a thread do D-Bus cai
-/// na partida. Sem servidor de notificações, o tray roda sem elas.
+/// [`ErroTray::Thread`] quando a thread ou o runtime do D-Bus (no Windows, a thread da bandeja)
+/// não sobe, [`ErroTray::Bandeja`] quando o ícone não entra na bandeja e [`ErroTray::DbusParou`]
+/// quando essa thread cai na partida. Sem servidor de notificações, o tray roda sem elas.
 pub fn rodar(opcoes: Opcoes) -> Result<(), ErroTray> {
     let (entradas, recebe) = mpsc::channel();
-    let (dbus, recebe_dbus) = unbounded_channel();
+    #[cfg(unix)]
+    let (bandeja, recebe_bandeja) = unbounded_channel();
+    #[cfg(windows)]
+    let (bandeja, recebe_bandeja) = crate::bandeja_win::canal();
     let (partida, recebe_partida) = mpsc::channel();
     let visual = Nucleo::new(true, opcoes.fuso.clone()).visual().clone();
+    #[cfg(unix)]
     let icone = opcoes.icone_notificacao.display().to_string();
+    #[cfg(windows)]
+    let icone = opcoes.icone_notificacao.clone();
     let envio = entradas.clone();
-    let thread_dbus = thread::Builder::new()
-        .name("zap-tray-dbus".to_owned())
-        .spawn(move || atender_dbus(visual, icone, envio, recebe_dbus, &partida))
+    let thread_bandeja = thread::Builder::new()
+        .name(THREAD_BANDEJA.to_owned())
+        .spawn(move || atender_bandeja(visual, icone, envio, recebe_bandeja, &partida))
         .map_err(ErroTray::Thread)?;
     let com_avisos = recebe_partida.recv().map_err(|_| ErroTray::DbusParou)??;
 
@@ -109,14 +147,10 @@ pub fn rodar(opcoes: Opcoes) -> Result<(), ErroTray> {
     let mut portas = PortasReais {
         historico: opcoes.historico,
         chave: opcoes.chave,
-        janela: Janela::new(
-            opcoes.cliente,
-            opcoes.socket,
-            procurar_no_path("systemd-run", std::env::var_os("PATH")),
-        ),
-        desktop: Hyprland,
+        janela: Janela::new(opcoes.cliente, opcoes.socket, escopo_proprio()),
+        desktop: DesktopReal::default(),
         pedidos,
-        dbus: dbus.clone(),
+        bandeja: bandeja.clone(),
     };
     laco(
         &mut Nucleo::new(com_avisos, opcoes.fuso),
@@ -128,15 +162,15 @@ pub fn rodar(opcoes: Opcoes) -> Result<(), ErroTray> {
     // A thread do socket termina sozinha quando o canal de pedidos fecha (com o `portas`).
     drop(portas);
     parada.parar();
-    let _ = dbus.send(ComandoDbus::Encerrar);
+    let _ = bandeja.send(ComandoBandeja::Encerrar);
     let _ = escuta.join();
-    let _ = thread_dbus.join();
+    let _ = thread_bandeja.join();
     Ok(())
 }
 
-/// O que a thread do D-Bus recebe do laço.
+/// O que a thread da bandeja (a do D-Bus no Linux, a Win32 no Windows) recebe do laço.
 #[derive(Debug)]
-enum ComandoDbus {
+pub(crate) enum ComandoBandeja {
     Desenhar(Visual),
     Aviso(ComandoAviso),
     /// Tira o ícone da bandeja e encerra a thread.
@@ -323,9 +357,9 @@ struct PortasReais {
     historico: PathBuf,
     chave: Chave,
     janela: Janela,
-    desktop: Hyprland,
+    desktop: DesktopReal,
     pedidos: Sender<Pedido>,
-    dbus: UnboundedSender<ComandoDbus>,
+    bandeja: EnvioBandeja,
 }
 
 impl Portas for PortasReais {
@@ -339,18 +373,18 @@ impl Portas for PortasReais {
 
     fn notificar(&mut self, aviso: Aviso) {
         let _ = self
-            .dbus
-            .send(ComandoDbus::Aviso(ComandoAviso::Notificar(aviso)));
+            .bandeja
+            .send(ComandoBandeja::Aviso(ComandoAviso::Notificar(aviso)));
     }
 
     fn fechar_aviso(&mut self, conversa: &str) {
         let comando = ComandoAviso::Fechar(conversa.to_owned());
-        let _ = self.dbus.send(ComandoDbus::Aviso(comando));
+        let _ = self.bandeja.send(ComandoBandeja::Aviso(comando));
     }
 
     fn fechar_chamada(&mut self, id: &str) {
         let comando = ComandoAviso::FecharChamada(id.to_owned());
-        let _ = self.dbus.send(ComandoDbus::Aviso(comando));
+        let _ = self.bandeja.send(ComandoBandeja::Aviso(comando));
     }
 
     fn pedir(&mut self, pedido: Pedido) {
@@ -364,17 +398,18 @@ impl Portas for PortasReais {
     }
 
     fn desenhar(&mut self, visual: &Visual) {
-        let _ = self.dbus.send(ComandoDbus::Desenhar(visual.clone()));
+        let _ = self.bandeja.send(ComandoBandeja::Desenhar(visual.clone()));
     }
 }
 
 /// A thread do D-Bus: põe o ícone, liga as notificações, avisa a partida e atende os comandos
-/// do laço até o [`ComandoDbus::Encerrar`].
-fn atender_dbus(
+/// do laço até o [`ComandoBandeja::Encerrar`].
+#[cfg(unix)]
+fn atender_bandeja(
     visual: Visual,
     icone: String,
     entradas: Sender<Entrada>,
-    mut comandos: UnboundedReceiver<ComandoDbus>,
+    mut comandos: UnboundedReceiver<ComandoBandeja>,
     partida: &Sender<Result<bool, ErroTray>>,
 ) {
     let runtime = match tokio::runtime::Builder::new_current_thread()
@@ -413,13 +448,13 @@ fn atender_dbus(
         let _ = partida.send(Ok(com_avisos));
         while let Some(comando) = comandos.recv().await {
             match comando {
-                ComandoDbus::Desenhar(visual) => {
+                ComandoBandeja::Desenhar(visual) => {
                     bandeja.update(|b: &mut Bandeja| b.mostrar(visual)).await;
                 }
-                ComandoDbus::Aviso(aviso) => {
+                ComandoBandeja::Aviso(aviso) => {
                     let _ = avisos.send(aviso);
                 }
-                ComandoDbus::Encerrar => break,
+                ComandoBandeja::Encerrar => break,
             }
         }
         bandeja.shutdown().await;
@@ -687,14 +722,17 @@ mod tests {
                 .expect("mensagem");
         }
         let (pedidos, _recebe_pedidos) = mpsc::channel();
-        let (dbus, _recebe_dbus) = unbounded_channel();
+        #[cfg(unix)]
+        let (bandeja, _recebe_bandeja) = unbounded_channel();
+        #[cfg(windows)]
+        let (bandeja, _recebe_bandeja) = crate::bandeja_win::canal();
         let mut portas = PortasReais {
             historico: caminho,
             chave,
             janela: Janela::new(None, PathBuf::from("/run/zap.sock"), None),
-            desktop: Hyprland,
+            desktop: DesktopReal::default(),
             pedidos,
-            dbus,
+            bandeja,
         };
         let conversas = portas.conversas().expect("conversas");
         assert_eq!(conversas.len(), 1);

@@ -10,8 +10,6 @@ license.workspace = true
 base64.workspace = true
 clap.workspace = true
 env_logger.workspace = true
-# Os cliques na notificação do `zap atualizar --avisar`.
-futures-util.workspace = true
 infer.workspace = true
 log.workspace = true
 mime_guess.workspace = true
@@ -30,6 +28,10 @@ zap-regras.workspace = true
 zap-servico.workspace = true
 zap-sock.workspace = true
 zap-tray.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
+# Os cliques na notificação do `zap atualizar --avisar`.
+futures-util.workspace = true
 # A notificação do `zap atualizar --avisar`, pela sessão do D-Bus.
 zbus.workspace = true
 
@@ -44,6 +46,9 @@ zap-motor-falso.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 wacore-binary.workspace = true
 waproto.workspace = true
+
+[build-dependencies]
+winresource.workspace = true
 
 [lints]
 workspace = true

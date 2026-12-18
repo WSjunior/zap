@@ -25,6 +25,11 @@ const FILA_CAMERA: usize = 8;
 
 /// Kbit/s da câmera comprimida.
 const TAXA_KBPS: u32 = 1500;
+/// A fonte da câmera: o V4L2 no Linux e o Media Foundation no Windows.
+#[cfg(not(windows))]
+const CAMERA: &str = "v4l2src";
+#[cfg(windows)]
+const CAMERA: &str = "mfvideosrc";
 
 /// O tempo do buffer em nanossegundos no relógio de 90 kHz do RTP.
 fn tempo_90khz(nanos: u64) -> u32 {
@@ -66,6 +71,14 @@ impl Camera {
                  key-int-max={} bframes=0 aud=true byte-stream=true",
                 QUADROS_POR_SEGUNDO * 3
             )
+        } else if gst::ElementFactory::find("mfh264enc").is_some() {
+            // O codificador do próprio Windows (Media Foundation), no lugar do x264 que o
+            // GStreamer do Windows não traz.
+            format!(
+                "mfh264enc low-latency=true quality-vs-speed=0 bitrate={TAXA_KBPS} \
+                 gop-size={} bframes=0 cabac=false",
+                QUADROS_POR_SEGUNDO * 3
+            )
         } else {
             format!(
                 "openh264enc complexity=low rate-control=bitrate bitrate={} gop-size={}",
@@ -76,7 +89,7 @@ impl Camera {
         // A câmera escolhe o primeiro formato que tiver: MJPEG em 720p dá 30 quadros por
         // segundo onde o bruto só dá 10.
         let descricao = format!(
-            "v4l2src ! capsfilter caps=\"image/jpeg,width=1280,height=720;\
+            "{CAMERA} ! capsfilter caps=\"image/jpeg,width=1280,height=720;\
              video/x-raw,width=1280,height=720;image/jpeg;video/x-raw\" ! decodebin ! \
              videoconvert ! videoscale ! videorate ! \
              video/x-raw,width=1280,height=720,framerate={QUADROS_POR_SEGUNDO}/1,pixel-aspect-ratio=1/1 ! \

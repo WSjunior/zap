@@ -8,7 +8,12 @@ use thiserror::Error;
 use zap_api::Automacao;
 
 /// O socket Unix da API de uma conta, na pasta de dados dela.
+#[cfg(unix)]
 pub const ARQUIVO_SOCKET: &str = "zap.sock";
+
+/// No Windows, o arquivo com a porta e a chave da API da conta ([`crate::endereco`]).
+#[cfg(windows)]
+pub const ARQUIVO_SOCKET: &str = "zap.endereco";
 
 /// A conta pessoal, cujos dados ficam na raiz da pasta de dados.
 pub const PESSOAL: &str = "pessoal";

@@ -105,16 +105,28 @@ impl FontePolitica {
 /// A marca do arquivo; `None` quando a consulta falha por outro motivo que não a ausência (a
 /// próxima consulta tenta de novo).
 async fn marca_de(arquivo: &std::path::Path) -> Option<Marca> {
-    use std::os::unix::fs::MetadataExt;
     match tokio::fs::metadata(arquivo).await {
         Ok(metadados) => Some(Marca::Presente(
             metadados.modified().ok()?,
-            metadados.ino(),
+            inode(&metadados),
             metadados.len(),
         )),
         Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => Some(Marca::Ausente),
         Err(_) => None,
     }
+}
+
+/// O inode do arquivo, que muda quando ele é trocado por outro. No Windows fica zero, e a troca
+/// aparece pela data e pelo tamanho.
+#[cfg(unix)]
+fn inode(metadados: &std::fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt as _;
+    metadados.ino()
+}
+
+#[cfg(windows)]
+fn inode(_metadados: &std::fs::Metadata) -> u64 {
+    0
 }
 
 #[cfg(test)]

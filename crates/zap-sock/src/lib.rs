@@ -6,7 +6,8 @@
 //!
 //! # Síncrono
 //!
-//! O núcleo é síncrono, sobre `std::os::unix::net::UnixStream`. O cliente GPUI já chama a API
+//! O núcleo é síncrono, sobre `std::os::unix::net::UnixStream` (no Windows, `TcpStream` na porta
+//! local da conta, aberta pela chave). O cliente GPUI já chama a API
 //! de threads próprias, o tray e a CLI também podem, e o serviço pessoal (tokio) chama por
 //! `tokio::task::spawn_blocking`. Um núcleo só serve aos quatro sem duplicar o protocolo numa
 //! versão async: as chamadas são curtas, e a escuta do SSE ocupa uma thread de qualquer jeito.
@@ -52,6 +53,7 @@ mod erro;
 mod escuta;
 #[cfg(test)]
 mod falsos;
+mod fluxo;
 mod http;
 mod sse;
 mod transporte;

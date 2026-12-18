@@ -1,5 +1,6 @@
 //! A sessão do motor (`sessao.db`) no storage SQLite da whatsapp-rust, cifrada com SQLCipher.
 
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::sync::Arc;
@@ -92,13 +93,15 @@ pub fn apagar_sessao(pasta: &Path) -> std::io::Result<()> {
 
 /// Cria o banco vazio com permissão 0600, ou ajusta a permissão do que já existe.
 fn reservar_arquivo(caminho: &Path) -> std::io::Result<()> {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(caminho)?;
-    std::fs::set_permissions(caminho, std::fs::Permissions::from_mode(0o600))
+    let mut opcoes = std::fs::OpenOptions::new();
+    opcoes.write(true).create(true).truncate(false);
+    // No Windows o arquivo herda a permissão da pasta do usuário.
+    #[cfg(unix)]
+    opcoes.mode(0o600);
+    opcoes.open(caminho)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(caminho, std::fs::Permissions::from_mode(0o600))?;
+    Ok(())
 }
 
 /// Abre uma conexão avulsa e a prepara como o storage faria, só para conferir a chave.

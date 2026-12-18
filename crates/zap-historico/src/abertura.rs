@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::io::{self, Read};
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -119,14 +120,26 @@ pub(crate) fn em_claro(caminho: &Path) -> io::Result<bool> {
 
 /// Cria o arquivo com 0600 antes de o SQLite abri-lo e acerta a permissão do que já existia: o
 /// `-wal` e o `-shm` herdam a permissão do banco na criação.
+/// No Windows a pasta do usuário já é só dele, e o arquivo herda essa permissão.
 pub(crate) fn arquivo_privado(caminho: &Path) -> io::Result<()> {
-    fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(caminho)?;
-    fs::set_permissions(caminho, fs::Permissions::from_mode(0o600))
+    let mut opcoes = fs::OpenOptions::new();
+    opcoes.create(true).write(true).truncate(false);
+    #[cfg(unix)]
+    opcoes.mode(0o600);
+    opcoes.open(caminho)?;
+    #[cfg(unix)]
+    fs::set_permissions(caminho, fs::Permissions::from_mode(0o600))?;
+    Ok(())
+}
+
+/// O `fsync` da pasta, que grava a criação ou a troca de um arquivo nela. No Windows a pasta não
+/// abre como arquivo, e o NTFS já registra a troca no diário.
+pub(crate) fn sincronizar_pasta(pasta: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    fs::File::open(pasta)?.sync_all()?;
+    #[cfg(windows)]
+    let _ = pasta;
+    Ok(())
 }
 
 /// A pasta do arquivo (a atual quando o caminho não tem pasta), para o `fsync` depois de criar ou

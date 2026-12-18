@@ -12,5 +12,6 @@ pub mod agenda;
 pub mod agente;
 pub mod contas;
 pub mod destino;
+pub mod endereco;
 pub mod midia;
 pub mod tray;

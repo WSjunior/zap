@@ -135,6 +135,16 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
         chave: caminho_chave(ctx.ambiente),
         config: caminho_configuracao(ctx.ambiente),
     };
+    // A conta removida enquanto o vigia a subia: a pasta não volta vazia.
+    #[cfg(windows)]
+    if (ctx.ambiente)(crate::servicos::VARIAVEL_VIGIA).is_some()
+        && !caminhos_conta(&opcoes.raiz, &opcoes.conta)?.pasta.is_dir()
+    {
+        return Err(ErroCli::Mensagem(format!(
+            "a conta {} foi removida",
+            opcoes.conta
+        )));
+    }
     executar_no_runtime(async {
         let parada = sinal_de_parada()?;
         servir(&opcoes, &WhatsApp::default(), parada, || ()).await
@@ -184,6 +194,19 @@ pub(crate) async fn servir(
     let caminhos = caminhos_conta(&opcoes.raiz, &opcoes.conta)?;
     garantir_pasta(&caminhos.pasta)?;
     let trava = travar_instancia(&caminhos.pasta)?;
+    // No Windows o vigia pede o encerramento ordenado pelo arquivo `zap.parar` (não há SIGTERM).
+    #[cfg(windows)]
+    let parada = {
+        crate::servicos::conferir_ligada(&caminhos.pasta)?;
+        crate::servicos::gravar_pid(&caminhos.pasta)?;
+        let pedido = crate::servicos::parada(&caminhos.pasta)?;
+        async move {
+            tokio::select! {
+                () = parada => {}
+                () = pedido => {}
+            }
+        }
+    };
     let chave = Chave::carregar_ou_criar(&opcoes.chave, &caminhos.historico)?;
     if converter_se_em_claro(&caminhos.historico, &chave)? {
         log::info!(
@@ -546,6 +569,7 @@ fn servido_ou_panico(
 /// # Errors
 ///
 /// Quando o sinal não pode ser registrado.
+#[cfg(unix)]
 pub(crate) fn sinal_de_parada() -> std::io::Result<impl Future<Output = ()>> {
     use tokio::signal::unix::{SignalKind, signal};
 
@@ -555,6 +579,32 @@ pub(crate) fn sinal_de_parada() -> std::io::Result<impl Future<Output = ()>> {
         tokio::select! {
             _ = interrupcao.recv() => {}
             _ = termino.recv() => {}
+        }
+    })
+}
+
+/// No Windows, o primeiro dos avisos do console: Ctrl+C, Ctrl+Break, janela fechada, saída da
+/// sessão e desligamento.
+///
+/// # Errors
+///
+/// Quando o aviso não pode ser registrado.
+#[cfg(windows)]
+pub(crate) fn sinal_de_parada() -> std::io::Result<impl Future<Output = ()>> {
+    use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_logoff, ctrl_shutdown};
+
+    let mut c = ctrl_c()?;
+    let mut quebra = ctrl_break()?;
+    let mut fechar = ctrl_close()?;
+    let mut sair = ctrl_logoff()?;
+    let mut desligar = ctrl_shutdown()?;
+    Ok(async move {
+        tokio::select! {
+            _ = c.recv() => {}
+            _ = quebra.recv() => {}
+            _ = fechar.recv() => {}
+            _ = sair.recv() => {}
+            _ = desligar.recv() => {}
         }
     })
 }

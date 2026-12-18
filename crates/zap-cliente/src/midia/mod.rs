@@ -1,5 +1,6 @@
 //! Arquivos de mídia no disco, áudio (reprodução e gravação), vídeo e o vídeo da chamada.
 
+#[cfg(not(windows))]
 pub(crate) mod area;
 pub(crate) mod audio;
 pub(crate) mod chamada;

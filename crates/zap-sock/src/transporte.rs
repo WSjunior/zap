@@ -5,7 +5,6 @@
 //! qualquer falha volta ao chamador.
 
 use std::io::{self, BufReader, Read, Write};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
@@ -13,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use crate::erro::ErroSock;
 use crate::escuta::Parada;
+use crate::fluxo::{self, Fluxo};
 use crate::http::{self, Pedido, Resposta};
 
 /// Intervalo entre as tentativas de conexão durante a espera.
@@ -38,9 +38,9 @@ pub(crate) struct Desligador(Box<dyn Fn() + Send>);
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct RelogioSistema;
 
-/// Conector do socket Unix.
+/// Conector do serviço da conta: o socket Unix, ou a porta local no Windows.
 #[derive(Debug, Clone)]
-pub(crate) struct ConectorUnix {
+pub(crate) struct ConectorConta {
     pub(crate) caminho: PathBuf,
 }
 
@@ -141,7 +141,7 @@ impl std::fmt::Debug for Desligador {
     }
 }
 
-impl Conexao for UnixStream {
+impl Conexao for Fluxo {
     fn definir_prazo(&mut self, prazo: Option<Duration>) -> io::Result<()> {
         self.set_read_timeout(prazo)?;
         self.set_write_timeout(prazo)
@@ -156,15 +156,15 @@ impl Conexao for UnixStream {
     }
 }
 
-impl Conector for ConectorUnix {
-    type Conexao = UnixStream;
+impl Conector for ConectorConta {
+    type Conexao = Fluxo;
 
     fn endereco(&self) -> &Path {
         &self.caminho
     }
 
-    fn conectar(&self) -> io::Result<UnixStream> {
-        UnixStream::connect(&self.caminho)
+    fn conectar(&self) -> io::Result<Fluxo> {
+        fluxo::conectar(&self.caminho)
     }
 }
 

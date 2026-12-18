@@ -1,3 +1,7 @@
+//! A janela do zap (GPUI): fala só com a API da conta, pelo socket (ou, no Windows, pela porta
+//! local com a chave).
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod acoes;
 mod api;
 mod app;
@@ -9,6 +13,7 @@ mod eventos;
 mod falso;
 mod midia;
 mod modelo;
+mod processo;
 mod rotas;
 mod telas;
 mod tema;
@@ -66,10 +71,10 @@ fn main() -> Result<(), api::ErroApi> {
 }
 
 /// Socket da conta pessoal na pasta de dados do `zap` (`$XDG_DATA_HOME/zap`, ou
-/// `~/.local/share/zap`).
+/// `~/.local/share/zap`; no Windows, `%LOCALAPPDATA%\zap`).
 fn socket_padrao() -> PathBuf {
-    dirs::data_dir()
+    dirs::data_local_dir()
         .unwrap_or_default()
         .join("zap")
-        .join("zap.sock")
+        .join(zap_regras::contas::ARQUIVO_SOCKET)
 }

@@ -3,12 +3,13 @@
 use std::fmt;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use crate::abertura::{em_claro, pasta_de};
+use crate::abertura::{em_claro, pasta_de, sincronizar_pasta};
 use crate::erro::ErroHistorico;
 
 /// Tamanho da chave em bytes.
@@ -99,10 +100,12 @@ impl Chave {
         getrandom::fill(&mut bytes).map_err(ErroHistorico::Aleatoriedade)?;
         let chave = Self(bytes);
         let pasta = pasta_de(caminho);
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&pasta)?;
+        let mut criar = DirBuilder::new();
+        criar.recursive(true);
+        #[cfg(unix)]
+        criar.mode(0o700);
+        criar.create(&pasta)?;
+        #[cfg(unix)]
         fs::set_permissions(&pasta, fs::Permissions::from_mode(0o700))?;
         let temporario = temporario_de(caminho);
         let gravada = gravar_privado(&temporario, &chave).and_then(|()| {
@@ -117,14 +120,18 @@ impl Chave {
             return Self::carregar(caminho);
         }
         removido?;
-        fs::File::open(&pasta)?.sync_all()?;
+        sincronizar_pasta(&pasta)?;
         Ok(chave)
     }
 
     /// Lê a chave de um arquivo que só o dono acessa.
     fn carregar(caminho: &Path) -> Result<Self, ErroHistorico> {
         let metadados = fs::metadata(caminho)?;
+        // No Windows o arquivo fica na pasta do usuário, que só ele abre.
+        #[cfg(unix)]
         let modo = metadados.mode() & 0o777;
+        #[cfg(windows)]
+        let modo = if metadados.is_file() { 0o600 } else { 0 };
         if modo & 0o077 != 0 {
             return Err(ErroHistorico::ChaveExposta {
                 caminho: caminho.to_path_buf(),
@@ -175,11 +182,11 @@ fn gravar_privado(caminho: &Path, chave: &Chave) -> io::Result<()> {
         Err(erro) if erro.kind() != io::ErrorKind::NotFound => return Err(erro),
         _ => {}
     }
-    let mut arquivo = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(caminho)?;
+    let mut opcoes = OpenOptions::new();
+    opcoes.write(true).create_new(true);
+    #[cfg(unix)]
+    opcoes.mode(0o600);
+    let mut arquivo = opcoes.open(caminho)?;
     writeln!(arquivo, "{}", chave.hex())?;
     arquivo.sync_all()
 }

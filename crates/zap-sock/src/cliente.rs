@@ -15,7 +15,7 @@ use zap_api::{
 use crate::erro::ErroSock;
 use crate::escuta::{self, Notificacao, Parada};
 use crate::http::{Pedido, Resposta};
-use crate::transporte::{self, Conector, ConectorUnix, Relogio, RelogioSistema};
+use crate::transporte::{self, Conector, ConectorConta, Relogio, RelogioSistema};
 
 /// Prazo das chamadas sem prazo próprio.
 pub const PRAZO_PADRAO: Duration = Duration::from_secs(60);
@@ -39,7 +39,7 @@ const JSON: &str = "application/json";
 /// É barato de clonar e pode ser compartilhado entre threads.
 #[derive(Debug, Clone)]
 pub struct Cliente {
-    nucleo: Nucleo<ConectorUnix, RelogioSistema>,
+    nucleo: Nucleo<ConectorConta, RelogioSistema>,
 }
 
 /// Arquivo para `POST /api/conversas/{conversa}/midia`: os campos de texto vão na query,
@@ -73,7 +73,7 @@ impl Cliente {
     pub fn new(socket: impl Into<PathBuf>) -> Self {
         Self {
             nucleo: Nucleo {
-                conector: ConectorUnix {
+                conector: ConectorConta {
                     caminho: socket.into(),
                 },
                 relogio: RelogioSistema,

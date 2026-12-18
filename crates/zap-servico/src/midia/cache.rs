@@ -4,13 +4,12 @@
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use super::ErroMidia;
-use crate::arquivo::{self, ARQUIVO};
+use crate::arquivo;
 use crate::tarefa;
 
 /// Arquivos usados há menos que isso ficam fora da limpeza (podem estar sendo servidos).
@@ -63,7 +62,7 @@ pub(super) fn abrir(caminho: &Path, agora: SystemTime) -> io::Result<Option<File
 /// permissão não depende de como o motor criou o arquivo.
 pub(super) fn publicar(temporario: &Path, caminho: &Path, agora: SystemTime) -> io::Result<()> {
     let arquivo = File::options().write(true).open(temporario)?;
-    arquivo.set_permissions(fs::Permissions::from_mode(ARQUIVO))?;
+    arquivo::so_do_dono(&arquivo)?;
     arquivo.set_modified(agora)?;
     drop(arquivo);
     fs::rename(temporario, caminho)

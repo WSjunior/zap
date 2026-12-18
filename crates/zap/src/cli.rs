@@ -19,10 +19,10 @@ use zap_regras::destino::ErroDestino;
 use zap_servico::{Encerramento, ErroAcao, ErroConfiguracao, ErroServico, ErroSocket};
 use zap_sock::{ErroArquivoConta, ErroSock};
 
-use crate::ajuda::TEXTO_AJUDA;
+use crate::ajuda;
 use crate::socket::Socket;
 use crate::texto::ErroTexto;
-use crate::{atualizar, contas, envio, historico, janela, pareamento, servico, sql};
+use crate::{atualizar, contas, envio, historico, janela, pareamento, servico, servicos, sql};
 
 /// O que um comando usa do processo: a entrada e as saídas padrão, as variáveis de ambiente, o
 /// socket das contas e o caminho do próprio executável. Os testes trocam tudo.
@@ -89,7 +89,7 @@ pub(crate) enum ErroDeFlag {
 pub(crate) fn executar(argumentos: &[String], ctx: &mut Contexto<'_>) -> i32 {
     let Some(comando) = argumentos.get(1) else {
         // A falha de escrita na saída de erro não tem para onde ir.
-        let _ = ctx.erro.write_all(TEXTO_AJUDA.as_bytes());
+        let _ = ctx.erro.write_all(ajuda::texto().as_bytes());
         return 2;
     };
     let resto = &argumentos[2..];
@@ -105,9 +105,10 @@ pub(crate) fn executar(argumentos: &[String], ctx: &mut Contexto<'_>) -> i32 {
         "abrir" => janela::abrir(resto, ctx),
         "contas" => contas::comando(resto, ctx),
         "atualizar" => atualizar::comando(resto, ctx),
+        "servicos" => servicos::comando(resto, ctx),
         "help" | "-h" | "--help" => ctx
             .saida
-            .write_all(TEXTO_AJUDA.as_bytes())
+            .write_all(ajuda::texto().as_bytes())
             .map_err(ErroCli::from),
         "version" | "-V" | "--version" => {
             writeln!(ctx.saida, "zap {}", env!("CARGO_PKG_VERSION")).map_err(ErroCli::from)
@@ -115,7 +116,8 @@ pub(crate) fn executar(argumentos: &[String], ctx: &mut Contexto<'_>) -> i32 {
         desconhecido => {
             let _ = write!(
                 ctx.erro,
-                "comando desconhecido: {desconhecido}\n\n{TEXTO_AJUDA}"
+                "comando desconhecido: {desconhecido}\n\n{}",
+                ajuda::texto()
             );
             return 2;
         }

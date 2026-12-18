@@ -1,5 +1,6 @@
 //! O único teste sobre um socket Unix de verdade: envio com `Content-Length` e escuta SSE
 //! `chunked`, com a parada soltando a leitura bloqueada no socket.
+#![cfg(unix)]
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};

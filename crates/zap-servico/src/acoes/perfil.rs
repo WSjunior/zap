@@ -199,12 +199,7 @@ fn validar_jpeg(jpeg: &[u8]) -> Result<(), ErroAcao> {
 /// Grava a foto anterior em `pasta` (criada com 0700) num arquivo novo, nomeado pelo ID dela e
 /// pelo instante; devolve o caminho.
 fn guardar_backup(pasta: &Path, foto: &[u8], id: &str, instante: i128) -> std::io::Result<String> {
-    use std::os::unix::fs::DirBuilderExt as _;
-
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(pasta)?;
+    crate::arquivo::criar_pasta(pasta)?;
     let id: String = id.chars().filter(char::is_ascii_alphanumeric).collect();
     let caminho = pasta.join(format!("previous-{id}-{instante}.jpg"));
     let mut arquivo = std::fs::OpenOptions::new()

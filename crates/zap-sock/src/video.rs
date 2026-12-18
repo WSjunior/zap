@@ -5,7 +5,6 @@
 
 use std::io;
 use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -15,6 +14,7 @@ use zap_api::{AvisoVideo, desembrulhar_recebido, embrulhar_camera};
 
 use crate::Cliente;
 use crate::erro::ErroSock;
+use crate::fluxo::{self, Fluxo};
 
 /// Quanto a leitura espera antes de voltar a mandar o que a janela tem.
 pub const ESPERA_LEITURA: Duration = Duration::from_millis(5);
@@ -43,12 +43,12 @@ pub enum DoVideo {
 
 /// A conexão aberta com o vídeo da chamada.
 pub struct ConexaoVideo {
-    ws: WebSocket<UnixStream>,
+    ws: WebSocket<Fluxo>,
 }
 
 /// Fecha a conexão de outra thread: a [`ConexaoVideo::rodar`] em andamento volta.
 #[derive(Debug)]
-pub struct Encerrador(UnixStream);
+pub struct Encerrador(Fluxo);
 
 impl Encerrador {
     pub fn encerrar(&self) {
@@ -65,7 +65,7 @@ impl Cliente {
     /// ou com outra janela conectada, e [`ErroSock::Conexao`] na falha do aperto de mão.
     pub fn conectar_video(&self) -> Result<ConexaoVideo, ErroSock> {
         let socket = self.socket();
-        let stream = UnixStream::connect(socket).map_err(|origem| ErroSock::ServicoFora {
+        let stream = fluxo::conectar(socket).map_err(|origem| ErroSock::ServicoFora {
             socket: socket.display().to_string(),
             origem,
         })?;
@@ -74,7 +74,7 @@ impl Cliente {
 }
 
 impl ConexaoVideo {
-    fn abrir(stream: UnixStream) -> Result<Self, ErroSock> {
+    fn abrir(stream: Fluxo) -> Result<Self, ErroSock> {
         let (ws, _) =
             tungstenite::client("ws://zap/chamadas/video", stream).map_err(|e| match e {
                 tungstenite::HandshakeError::Failure(tungstenite::Error::Http(resposta)) => {
@@ -196,12 +196,14 @@ fn falha(e: tungstenite::Error) -> ErroSock {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::sync::mpsc;
     use std::thread;
 
     use zap_api::embrulhar_recebido;
+
+    use std::os::unix::net::UnixStream;
 
     use super::*;
 

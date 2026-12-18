@@ -17,6 +17,7 @@
 //! biblioteca: buffers de 16 KiB, até 3 conexões ociosas (2 por host), 10 s para conectar e o TLS
 //! de `UreqHttpClient::tls_config_builder`.
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
@@ -33,6 +34,7 @@ use zap_motor_contrato::{
 };
 
 /// Permissão das mídias baixadas: leitura e escrita só para o dono.
+#[cfg(unix)]
 const SO_DONO: u32 = 0o600;
 
 /// Quanto uma leitura ou escrita no socket do CDN pode ficar sem andar.
@@ -85,14 +87,13 @@ pub(crate) async fn criar_destino(destino: &Path) -> Result<std::fs::File, ErroM
             destino.display()
         ))
     };
-    let arquivo = tokio::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(SO_DONO)
-        .open(destino)
-        .await
-        .map_err(falha)?;
+    let mut opcoes = tokio::fs::OpenOptions::new();
+    opcoes.write(true).create(true).truncate(true);
+    // No Windows o arquivo herda a permissão da pasta do usuário.
+    #[cfg(unix)]
+    opcoes.mode(SO_DONO);
+    let arquivo = opcoes.open(destino).await.map_err(falha)?;
+    #[cfg(unix)]
     arquivo
         .set_permissions(std::fs::Permissions::from_mode(SO_DONO))
         .await

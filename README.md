@@ -1,17 +1,17 @@
 # zap
 
-WhatsApp no Linux, fora do navegador: um serviço que mantém a conta vinculada como aparelho e grava o histórico cifrado, uma janela nativa no visual do WhatsApp Web, o ícone na bandeja e os comandos para o terminal. Tudo em Rust, sobre a [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust). Não é um produto do WhatsApp nem tem ligação com a Meta.
+WhatsApp no Linux e no Windows, fora do navegador: um serviço que mantém a conta vinculada como aparelho e grava o histórico cifrado, uma janela nativa no visual do WhatsApp Web, o ícone na bandeja e os comandos para o terminal. Tudo em Rust, sobre a [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust). Não é um produto do WhatsApp nem tem ligação com a Meta.
 
 | Programa | O que faz |
 |---|---|
-| `zap serve` | Conecta a conta, grava o histórico e atende a API local num socket Unix só do usuário. |
+| `zap serve` | Conecta a conta, grava o histórico e atende a API local num socket Unix só do usuário (no Windows, numa porta local com chave). |
 | `zap-cliente` | A janela (GPUI), que fala só com essa API. |
 | `zap tray` | Ícone com contador de não lidas, notificações e modo anônimo. |
 | `zap send`, `zap sql`, ... | Uso pelo terminal. Lista completa: `zap help`. |
 
 ## Requisitos
 
-- Linux com systemd de usuário: o serviço de cada conta e o ícone rodam como serviços `--user`.
+- Linux com systemd de usuário, ou Windows 10 ou 11 de 64 bits (seção [Windows](#windows)). No Linux, o serviço de cada conta e o ícone rodam como serviços `--user`.
 - Uma barra com bandeja StatusNotifierItem (Waybar, KDE, GNOME com a extensão AppIndicator) para o ícone.
 - No Hyprland, o clique no ícone traz a janela aberta para a frente. Em outro ambiente gráfico o zap não acha a janela que já está aberta, e o clique abre outra.
 - Uma conta do WhatsApp num celular, que fica como aparelho principal: o zap entra como aparelho conectado, como o WhatsApp Web.
@@ -27,6 +27,26 @@ curl -fsSL https://raw.githubusercontent.com/WSjunior/zap/main/instalar.sh | bas
 O [instalar.sh](instalar.sh) baixa o pacote, confere o checksum, faz o `make instalar` dele e liga o serviço, o ícone e o aviso de versão nova. Na primeira instalação ele abre a janela com o QR code; rodar de novo atualiza sem abrir janela.
 
 Uma vez por dia o `zap-atualizar.timer` procura versão nova no release. Quando há, aparece uma notificação com o botão **Atualizar**, e nada muda até o clique: ele roda o `instalar.sh` da versão nova, que reinicia os serviços (com uma ligação em andamento, a notificação pede para atualizar depois que ela acabar). À mão, `zap atualizar` faz o mesmo sem perguntar. Uma instalação pelo `make install` com a versão do release, ou mais nova, não recebe aviso. As bibliotecas de execução são as mesmas listadas abaixo para os vídeos e o envio de voz.
+
+### Windows
+
+No PowerShell, sem permissão de administrador:
+
+```powershell
+irm https://raw.githubusercontent.com/WSjunior/zap/main/instalar.ps1 | iex
+```
+
+O [instalar.ps1](instalar.ps1) baixa o `.zip` do release, confere o checksum, copia para `%LOCALAPPDATA%\Programs\zap` (outro lugar: `$env:PREFIX`), põe a pasta `bin` no PATH do usuário, cria o atalho **zap** no menu Iniciar e liga o `zapw servicos` na entrada da sessão. Esse vigia sobe o serviço de cada conta e o ícone na bandeja, religa o serviço que cair e procura versão nova uma vez por dia, com a mesma notificação de **Atualizar** do Linux. O pacote já traz o ffmpeg e a parte do GStreamer que a janela usa: não há nada para instalar antes. Na primeira instalação ele abre a janela com o QR code; rodar de novo atualiza.
+
+| O quê | Onde |
+|---|---|
+| Programas | `%LOCALAPPDATA%\Programs\zap\bin` (`zap.exe` no terminal, `zapw.exe` sem console, `zap-cliente.exe`) |
+| Configuração e chave do histórico | `%APPDATA%\zap\config.toml` e `%APPDATA%\zap\chave` |
+| Sessão, histórico, mídia e logs | `%LOCALAPPDATA%\zap` (`zap.log` em cada conta, `tray.log` do ícone) |
+
+O comando `zap` vale nos terminais abertos depois da instalação; `zap help` mostra a ajuda com os caminhos do Windows. Para remover: `zap servicos parar`, feche o ícone e a janela e apague a pasta dos programas, o atalho e o valor `zap` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (os dados e a chave ficam, para um backup).
+
+### Pelo código-fonte
 
 Pelo código-fonte: precisa do Rust (a versão do `rust-toolchain.toml`), de um compilador C, do `make`, do `cmake` (a libopus das ligações) e, para os vídeos, dos arquivos de desenvolvimento do `gstreamer` e do `gst-plugins-base`. Para tocar, também o `gst-plugins-good` e o `gst-libav`; para enviar voz e vídeo, o `ffmpeg`.
 

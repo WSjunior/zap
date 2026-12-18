@@ -20,6 +20,7 @@ mod pareamento;
 mod pastas;
 mod ponte;
 mod servico;
+mod servicos;
 mod socket;
 mod sql;
 mod sql_formato;
@@ -49,7 +50,10 @@ fn main() {
         erro: &mut erro,
         ambiente: &ambiente,
         socket: &SocketUnix,
+        #[cfg(not(windows))]
         systemctl: &contas::systemctl,
+        #[cfg(windows)]
+        systemctl: &servicos::controlar,
         executavel: std::env::current_exe().ok(),
     };
     let codigo = cli::executar(&argumentos, &mut ctx);

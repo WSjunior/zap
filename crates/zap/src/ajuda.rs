@@ -151,3 +151,100 @@ LIMITAÇÕES
   Mídia (foto, áudio etc.) só pode ser baixada de mensagens recebidas a partir da versão 3
   (a coluna bruto guarda as chaves); as anteriores têm só o rótulo e a legenda.
 "#;
+
+/// A ajuda para o sistema em que o `zap` roda: a do Linux é o [`TEXTO_AJUDA`]; a do Windows troca
+/// as pastas, o systemd e o socket Unix pelo que vale lá.
+pub(crate) fn texto() -> std::borrow::Cow<'static, str> {
+    #[cfg(windows)]
+    return std::borrow::Cow::Owned(para_windows(TEXTO_AJUDA));
+    #[cfg(not(windows))]
+    std::borrow::Cow::Borrowed(TEXTO_AJUDA)
+}
+
+/// Os trechos do Linux e o que vai no lugar no Windows. Cada trecho aparece uma vez só na ajuda
+/// (o teste confere), para a troca não pegar o lugar errado.
+#[cfg(any(windows, test))]
+const TROCAS_WINDOWS: &[(&str, &str)] = &[
+    (
+        "dados separados: a pessoal em ~/.local/share/zap/, as outras em ~/.local/share/zap/contas/<nome>/.",
+        "dados separados: a pessoal em %LOCALAPPDATA%\\zap\\, as outras em %LOCALAPPDATA%\\zap\\contas\\<nome>\\.",
+    ),
+    (
+        "e pode ser vazio (< /dev/null).",
+        "e pode ser vazio (< NUL).",
+    ),
+    (
+        "Normalmente roda como serviço: systemctl --user status zap\n",
+        "No Windows, o zapw servicos o liga e religa sozinho (log no\n                                   zap.log da pasta da conta).\n",
+    ),
+    (
+        "como serviço: systemctl --user status zap-tray\n",
+        "pelo zapw servicos (log no tray.log).\n",
+    ),
+    (
+        "aplicativos (desktop/zap.desktop).",
+        "aplicativos (atalho zap do menu Iniciar).",
+    ),
+    (
+        "zap-atualizar.timer roda uma vez por dia.",
+        "zapw servicos roda uma vez por dia.",
+    ),
+    (
+        "  zap help                         Esta ajuda.",
+        "  zap servicos                     Liga e vigia o serviço de cada conta, sobe a bandeja e\n                                   procura versão nova; sobe com a sessão pelo zapw.\n  zap servicos parar               Para o vigia e o serviço de cada conta (o instalador usa).\n  zap help                         Esta ajuda.",
+    ),
+    (
+        "(padrão: $XDG_DATA_HOME/zap, ou ~/.local/share/zap).",
+        "(padrão: %LOCALAPPDATA%\\zap).",
+    ),
+    (
+        "  A API de cada conta fica só no socket zap.sock da pasta dela. O histórico é cifrado com a\n  chave em $XDG_CONFIG_HOME/zap/chave (ou ~/.config/zap/chave), a mesma de todas as contas.",
+        "  A API de cada conta fica no zap.endereco da pasta dela. O histórico é cifrado com a\n  chave em %APPDATA%\\zap\\chave, a mesma de todas as contas.",
+    ),
+    (
+        "  Cada conta atende HTTP no socket zap.sock da pasta dela, que só o seu usuário abre:\n  ~/.local/share/zap/zap.sock (pessoal) e ~/.local/share/zap/contas/<nome>/zap.sock. O host\n  da URL é ignorado; as respostas são JSON e o erro vem em {\"erro\": \"...\"}.\n    curl --unix-socket ~/.local/share/zap/zap.sock http://zap/status\n",
+        "  No Windows cada conta atende HTTP em 127.0.0.1, na porta da primeira linha do\n  zap.endereco da pasta dela (%LOCALAPPDATA%\\zap\\zap.endereco na pessoal); a segunda linha é\n  a chave, nova a cada subida do serviço. Toda conexão começa pela linha \"ZAP <chave>\" e\n  depois segue o HTTP; sem ela, a conexão é fechada. As respostas são JSON e o erro vem em\n  {\"erro\": \"...\"}. Para scripts, os comandos do zap já fazem isso.\n",
+    ),
+    (
+        "CONFIGURAÇÃO ~/.config/zap/config.toml (ou $XDG_CONFIG_HOME/zap/config.toml)",
+        "CONFIGURAÇÃO %APPDATA%\\zap\\config.toml",
+    ),
+    (
+        "BANCO ~/.local/share/zap/historico.db",
+        "BANCO %LOCALAPPDATA%\\zap\\historico.db",
+    ),
+];
+
+/// A ajuda do Linux com as [`TROCAS_WINDOWS`].
+#[cfg(any(windows, test))]
+fn para_windows(linux: &str) -> String {
+    TROCAS_WINDOWS
+        .iter()
+        .fold(linux.to_owned(), |texto, (de, para)| {
+            texto.replacen(de, para, 1)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cada_trecho_do_linux_aparece_uma_vez_e_sai_da_ajuda_do_windows() {
+        let windows = para_windows(TEXTO_AJUDA);
+        for (de, para) in TROCAS_WINDOWS {
+            assert_eq!(TEXTO_AJUDA.matches(de).count(), 1, "{de:?}");
+            assert!(windows.contains(para), "{para:?}");
+        }
+        for linux in [
+            "systemctl",
+            "~/.local",
+            "~/.config",
+            "XDG_",
+            "unix-socket",
+            "/dev/null",
+        ] {
+            assert!(!windows.contains(linux), "{linux}");
+        }
+    }
+}

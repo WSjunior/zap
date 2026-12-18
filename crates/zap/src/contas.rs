@@ -323,6 +323,7 @@ fn unidade(nome: &str) -> String {
 /// # Errors
 ///
 /// O `systemctl` que não roda ou sai com falha.
+#[cfg(not(windows))]
 pub(crate) fn systemctl(argumentos: &[&str]) -> Result<(), String> {
     let saida = std::process::Command::new("systemctl")
         .arg("--user")

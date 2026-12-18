@@ -94,6 +94,10 @@ impl PreparadorFoto for FotoQuadrada {
     }
 }
 
+/// `CREATE_NO_WINDOW`: o programa de console roda sem abrir janela.
+#[cfg(windows)]
+const SEM_JANELA: u32 = 0x0800_0000;
+
 /// Roda o programa (ffmpeg ou ffprobe) com o prazo de 2 min e devolve a saída padrão. O processo
 /// morre junto com o futuro.
 ///
@@ -110,6 +114,9 @@ pub(crate) async fn rodar<A: AsRef<OsStr>>(
         .args(argumentos)
         .stdin(Stdio::null())
         .kill_on_drop(true);
+    // O serviço roda sem console no Windows: sem esta marca, cada ffmpeg abriria uma janela.
+    #[cfg(windows)]
+    comando.creation_flags(SEM_JANELA);
     let saida = tokio::time::timeout(PRAZO, comando.output())
         .await
         .map_err(|_| ErroPreparo::new(format!("{programa}: passou do prazo de 2 min")))?

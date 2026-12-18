@@ -55,6 +55,11 @@ pub(crate) fn tray(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), 
     let args: ArgsTray = analisar("tray", argumentos, ErroDeFlag::Sair, ctx)?;
     let config = Configuracao::ler(&caminho_configuracao(ctx.ambiente))?;
     let conta = caminhos(pasta_de(args.data, ctx));
+    // No Windows não há systemd para impedir a segunda bandeja: a trava faz isso.
+    #[cfg(windows)]
+    let Some(_trava) = crate::servicos::travar_bandeja(&conta.pasta)? else {
+        return Ok(());
+    };
     let cliente = cliente_de(&args.cliente, ctx);
     // O servidor de notificações precisa de um arquivo para o ícone.
     let icone = conta.pasta.join("icone.png");
@@ -119,7 +124,7 @@ fn resolver_cliente(
     match valor {
         "auto" => executavel
             .and_then(Path::parent)
-            .map(|pasta| pasta.join(BINARIO_CLIENTE))
+            .map(|pasta| pasta.join(format!("{BINARIO_CLIENTE}{}", std::env::consts::EXE_SUFFIX)))
             .filter(|ao_lado| existe(ao_lado))
             .or_else(|| procurar(BINARIO_CLIENTE)),
         "" => None,

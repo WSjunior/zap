@@ -1,5 +1,6 @@
-# Release a cada tag v*: os binários no perfil dist, com units, atalho e ícone, num .tar.gz
-# instalável por `make instalar`, publicado na página de releases com o checksum.
+# Release a cada tag v*: os binários no perfil dist, publicados na página de releases com o
+# checksum. Linux: .tar.gz com units, atalho e ícone, instalável por `make instalar`. Windows: .zip
+# com os .exe, o ffmpeg e só a parte do GStreamer que a janela usa, instalável pelo instalar.ps1.
 name: Release
 
 on:
@@ -14,7 +15,7 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  release:
+  linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -50,6 +51,71 @@ jobs:
           tar -czf "$nome.tar.gz" "$nome"
           sha256sum "$nome.tar.gz" > "$nome.tar.gz.sha256"
           echo "PACOTE=$nome" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: linux
+          path: ${{ env.PACOTE }}.tar.gz*
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      # GStreamer, ffmpeg (LGPL: o zap só usa mjpeg, opus e decodificação) e pkg-config do
+      # conda-forge; o instalador oficial do GStreamer tem mais de 500 MB.
+      - uses: mamba-org/setup-micromamba@v3.2.1
+        id: gst
+        with:
+          environment-name: gst
+          create-args: >-
+            gstreamer=1.28 gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav
+            ffmpeg=*=lgpl* pkg-config
+          init-shell: none
+          cache-environment: true
+      # O OpenSSL do SQLCipher compila com NASM.
+      - uses: ilammy/setup-nasm@v1.5.2
+      - name: Rust do rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: dist
+      - name: Build
+        shell: pwsh
+        env:
+          GST: ${{ steps.gst.outputs.environment-path }}
+        run: |
+          $env:PKG_CONFIG = "$env:GST\Library\bin\pkg-config.exe"
+          $env:PKG_CONFIG_PATH = "$env:GST\Library\lib\pkgconfig"
+          cargo build --profile dist --locked -p zap -p zap-cliente
+      - name: Pacote
+        shell: pwsh
+        env:
+          GST: ${{ steps.gst.outputs.environment-path }}
+        run: |
+          # Nome sem a versão: o instalar.ps1 baixa sempre releases/latest/download/<nome>.
+          $nome = 'zap-x86_64-windows'
+          python .github/empacotar_windows.py $env:GST target/dist $nome $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item config.exemplo.toml, LICENSE, README.md, desktop/zap.ico $nome
+          Compress-Archive $nome "$nome.zip"
+          $hash = (Get-FileHash "$nome.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $nome.zip" | Out-File -Encoding ascii "$nome.zip.sha256"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: windows
+          path: zap-x86_64-windows.zip*
+          if-no-files-found: error
+
+  publicar:
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          path: pacotes
+          merge-multiple: true
       - name: Publicar
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,4 +123,4 @@ jobs:
           notas=.github/notas/${GITHUB_REF_NAME}.md
           args=(--title "$GITHUB_REF_NAME" --verify-tag)
           if [ -f "$notas" ]; then args+=(--notes-file "$notas"); else args+=(--generate-notes); fi
-          gh release create "$GITHUB_REF_NAME" "$PACOTE.tar.gz" "$PACOTE.tar.gz.sha256" "${args[@]}"
+          gh release create "$GITHUB_REF_NAME" pacotes/* "${args[@]}"

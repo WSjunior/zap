@@ -412,9 +412,12 @@ fn rodar(argumentos: &[&str]) -> Result<String, String> {
 fn comando() -> Command {
     let ao_lado = std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.parent().map(|pasta| pasta.join(COMANDO)))
+        .and_then(|exe| {
+            exe.parent()
+                .map(|pasta| pasta.join(format!("{COMANDO}{}", std::env::consts::EXE_SUFFIX)))
+        })
         .filter(|caminho| caminho.is_file());
-    Command::new(ao_lado.as_deref().unwrap_or(Path::new(COMANDO)))
+    crate::processo::comando(ao_lado.as_deref().unwrap_or(Path::new(COMANDO)))
 }
 
 fn sem_comando(erro: std::io::Error) -> String {

@@ -7,13 +7,14 @@
 
 use std::fs::{self, OpenOptions};
 use std::io;
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{Connection, ErrorCode, OpenFlags, params};
 
-use crate::abertura::{aplicar_chave, em_claro, pasta_de};
+use crate::abertura::{aplicar_chave, em_claro, pasta_de, sincronizar_pasta};
 use crate::chave::Chave;
 use crate::erro::ErroHistorico;
 
@@ -86,7 +87,7 @@ fn converter_com(
     if let Some(guardado) = guardado {
         guardado.entregue();
     }
-    fs::File::open(pasta_de(caminho))?.sync_all()?;
+    sincronizar_pasta(&pasta_de(caminho))?;
     // O original (agora só o `pre-rust`) não foi alterado por esta conexão; fechá-la solta a
     // trava.
     drop(original);
@@ -270,9 +271,17 @@ fn texto_do_caminho(caminho: &Path) -> io::Result<&str> {
 }
 
 /// Os dois nomes apontam para o mesmo arquivo.
+/// No Windows a conversão não acontece (não há histórico em claro de antes), e a resposta é
+/// sempre não: a cópia que já existe é recusada.
 fn mesmo_arquivo(a: &Path, b: &Path) -> io::Result<bool> {
     let (a, b) = (fs::metadata(a)?, fs::metadata(b)?);
-    Ok((a.dev(), a.ino()) == (b.dev(), b.ino()))
+    #[cfg(unix)]
+    return Ok((a.dev(), a.ino()) == (b.dev(), b.ino()));
+    #[cfg(windows)]
+    {
+        let _ = (a, b);
+        Ok(false)
+    }
 }
 
 /// Guarda o original como `pre-rust` (um segundo nome para o mesmo arquivo, sem cópia), só
@@ -292,6 +301,7 @@ fn guardar_original(caminho: &Path, pre_rust: &Path) -> Result<Option<Descartave
         }
         Err(erro) => return Err(erro.into()),
     };
+    #[cfg(unix)]
     fs::set_permissions(pre_rust, fs::Permissions::from_mode(0o600))?;
     Ok(criado)
 }
@@ -309,11 +319,11 @@ impl Descartavel {
             Err(erro) if erro.kind() != io::ErrorKind::NotFound => return Err(erro),
             _ => {}
         }
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&caminho)?;
+        let mut opcoes = OpenOptions::new();
+        opcoes.write(true).create_new(true);
+        #[cfg(unix)]
+        opcoes.mode(0o600);
+        opcoes.open(&caminho)?;
         Ok(Self {
             caminho,
             manter: false,

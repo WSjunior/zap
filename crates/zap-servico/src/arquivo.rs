@@ -4,6 +4,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,9 +13,11 @@ use std::time::{Duration, SystemTime};
 use jiff::Timestamp;
 
 /// Permissão dos arquivos: só o dono lê e escreve.
-pub(crate) const ARQUIVO: u32 = 0o600;
+#[cfg(unix)]
+const ARQUIVO: u32 = 0o600;
 
 /// Permissão das pastas: só o dono entra.
+#[cfg(unix)]
 const PASTA: u32 = 0o700;
 
 /// Parado há mais que isso, o temporário que ninguém usa é sobra de uma gravação que não
@@ -41,15 +44,14 @@ impl Temporario {
     pub(crate) fn criar(pasta: &Path, prefixo: &str, nome: &str) -> io::Result<(Self, File)> {
         loop {
             let temporario = Self::em(pasta, prefixo, nome);
-            match File::options()
-                .write(true)
-                .create_new(true)
-                .mode(ARQUIVO)
-                .open(&temporario.0)
-            {
+            let mut opcoes = File::options();
+            opcoes.write(true).create_new(true);
+            #[cfg(unix)]
+            opcoes.mode(ARQUIVO);
+            match opcoes.open(&temporario.0) {
                 Ok(arquivo) => {
                     // O `mode` passa pela umask; a permissão final não depende dela.
-                    arquivo.set_permissions(fs::Permissions::from_mode(ARQUIVO))?;
+                    so_do_dono(&arquivo)?;
                     return Ok((temporario, arquivo));
                 }
                 // Sobra de um processo morto com o mesmo número: soltá-la a apaga, e o próximo
@@ -74,10 +76,20 @@ impl Drop for Temporario {
 
 /// Cria a pasta só para o dono, se ainda não existir.
 pub(crate) fn criar_pasta(pasta: &Path) -> io::Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(PASTA)
-        .create(pasta)
+    let mut criar = fs::DirBuilder::new();
+    criar.recursive(true);
+    #[cfg(unix)]
+    criar.mode(PASTA);
+    criar.create(pasta)
+}
+
+/// Deixa o arquivo só para o dono. No Windows ele já herda a permissão da pasta do usuário.
+pub(crate) fn so_do_dono(arquivo: &File) -> io::Result<()> {
+    #[cfg(unix)]
+    arquivo.set_permissions(fs::Permissions::from_mode(ARQUIVO))?;
+    #[cfg(windows)]
+    let _ = arquivo;
+    Ok(())
 }
 
 /// Grava `dados` em `caminho` de forma atômica e só para o dono, criando a pasta se faltar. Com

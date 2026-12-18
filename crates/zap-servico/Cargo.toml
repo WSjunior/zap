@@ -40,6 +40,10 @@ zap-motor-contrato.workspace = true
 zap-regras.workspace = true
 zap-sock.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# A chave da porta local da API, no lugar do socket Unix.
+getrandom.workspace = true
+
 [dev-dependencies]
 # `SinkExt` do cliente WebSocket dos testes da ponte de áudio.
 futures-util = { workspace = true, features = ["sink"] }

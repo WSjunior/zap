@@ -6,24 +6,31 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-# Os sinais das notificações (`StreamExt::next`).
-futures-util.workspace = true
-# Decodifica os PNG embutidos do ícone para o pixmap ARGB do StatusNotifierItem.
+# Decodifica os PNG embutidos do ícone (o pixmap ARGB do StatusNotifierItem e o RGBA do Windows).
 image.workspace = true
 jiff.workspace = true
-ksni.workspace = true
 log.workspace = true
-# Lê a lista de janelas do `hyprctl -j clients`.
-serde.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
-# Runtime da thread do D-Bus (ícone e notificações).
-tokio = { workspace = true, features = ["macros", "rt", "sync"] }
 zap-api.workspace = true
 zap-historico.workspace = true
 zap-regras.workspace = true
 zap-sock.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# Os sinais das notificações (`StreamExt::next`).
+futures-util.workspace = true
+ksni.workspace = true
+# Lê a lista de janelas do `hyprctl -j clients`.
+serde.workspace = true
+serde_json.workspace = true
+# Runtime da thread do D-Bus (ícone e notificações).
+tokio = { workspace = true, features = ["macros", "rt", "sync"] }
 zbus.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+tray-icon.workspace = true
+windows.workspace = true
+windows-registry.workspace = true
 
 [dev-dependencies]
 env_logger.workspace = true
