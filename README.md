@@ -24,7 +24,7 @@ Pelo último [release](https://github.com/WSjunior/zap/releases), sem compilar (
 curl -fsSL https://raw.githubusercontent.com/WSjunior/zap/main/instalar.sh | bash
 ```
 
-O [instalar.sh](instalar.sh) baixa o pacote, confere o checksum, faz o `make instalar` dele e liga o serviço, o ícone e o aviso de versão nova; rodar de novo atualiza.
+O [instalar.sh](instalar.sh) baixa o pacote, confere o checksum, faz o `make instalar` dele e liga o serviço, o ícone e o aviso de versão nova. Na primeira instalação ele abre a janela com o QR code; rodar de novo atualiza sem abrir janela.
 
 Uma vez por dia o `zap-atualizar.timer` procura versão nova no release. Quando há, aparece uma notificação com o botão **Atualizar**, e nada muda até o clique: ele roda o `instalar.sh` da versão nova, que reinicia os serviços (com uma ligação em andamento, a notificação pede para atualizar depois que ela acabar). À mão, `zap atualizar` faz o mesmo sem perguntar. Uma instalação pelo `make install` com a versão do release, ou mais nova, não recebe aviso. As bibliotecas de execução são as mesmas listadas abaixo para os vídeos e o envio de voz.
 

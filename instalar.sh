@@ -33,13 +33,25 @@ curl -fsSLO "$BASE/$PACOTE.tar.gz.sha256"
 sha256sum -c --quiet "$PACOTE.tar.gz.sha256" || falhar "o pacote baixado não confere com o checksum"
 tar -xzf "$PACOTE.tar.gz"
 
+bin="${PREFIX:-$HOME/.local}/bin"
+# Na primeira instalação a janela abre sozinha no fim, com o QR code; a atualização (rodar de
+# novo ou o botão Atualizar) não abre janela.
+primeira=1
+[ -x "$bin/zap" ] && primeira=0
+
 make -s -C "$PACOTE" instalar
 systemctl --user enable --now zap.service zap-tray.service zap-atualizar.timer
 
-bin="${PREFIX:-$HOME/.local}/bin"
 echo
 echo "zap $(cat "$PACOTE/VERSAO") instalado em $bin."
 case ":$PATH:" in
-  *":$bin:"*) echo "Para abrir a janela: zap abrir" ;;
-  *) echo "Ponha $bin no PATH; para abrir a janela: $bin/zap abrir" ;;
+  *":$bin:"*) ;;
+  *) echo "Ponha $bin no PATH para usar o comando zap no terminal." ;;
 esac
+if [ "$primeira" = 1 ]; then
+  if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && "$bin/zap" abrir; then
+    echo "A janela abriu: leia o QR code no celular, em Dispositivos conectados."
+  else
+    echo "Para conectar a conta, abra o zap pelo menu de aplicativos ou com: $bin/zap abrir"
+  fi
+fi
