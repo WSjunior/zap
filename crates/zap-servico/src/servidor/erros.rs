@@ -210,7 +210,10 @@ mod tests {
         let casos = [
             (ErroAcao::Invalido("x".into()), 400),
             (ErroAcao::Recusado(ErroMotor::NumeroSemWhatsApp), 400),
-            (ErroAcao::from(ErroMotor::EnvioRecusado("463".to_owned())), 400),
+            (
+                ErroAcao::from(ErroMotor::EnvioRecusado("463".to_owned())),
+                400,
+            ),
             (ErroAcao::Proibido("x".into()), 403),
             (ErroAcao::NaoEncontrado("x".into()), 404),
             (ErroAcao::Conflito("x".into()), 409),

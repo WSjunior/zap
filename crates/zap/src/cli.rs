@@ -110,15 +110,13 @@ pub(crate) fn executar(argumentos: &[String], ctx: &mut Contexto<'_>) -> i32 {
             .saida
             .write_all(ajuda::texto().as_bytes())
             .map_err(ErroCli::from),
-        "version" | "-V" | "--version" => {
-            writeln!(
-                ctx.saida,
-                "zap {} (api {})",
-                env!("CARGO_PKG_VERSION"),
-                zap_api::VERSAO_API
-            )
-            .map_err(ErroCli::from)
-        }
+        "version" | "-V" | "--version" => writeln!(
+            ctx.saida,
+            "zap {} (api {})",
+            env!("CARGO_PKG_VERSION"),
+            zap_api::VERSAO_API
+        )
+        .map_err(ErroCli::from),
         desconhecido => {
             let _ = write!(
                 ctx.erro,
@@ -281,7 +279,11 @@ mod tests {
             let r = rodar(&[pedido], "", &[], &SocketFalso::default());
             assert_eq!(
                 (r.codigo, r.saida, r.erro.as_str()),
-                (0, format!("zap {} (api 1)\n", env!("CARGO_PKG_VERSION")), ""),
+                (
+                    0,
+                    format!("zap {} (api 1)\n", env!("CARGO_PKG_VERSION")),
+                    ""
+                ),
                 "{pedido}"
             );
         }

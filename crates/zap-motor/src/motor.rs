@@ -71,8 +71,9 @@ const NOME_APARELHO: &str = "zapPessoal";
 /// Prefixo dos erros da biblioteca no pareamento.
 const PREFIXO_ERRO_PAREAMENTO: &str = "gerando código de pareamento: ";
 
-/// Quanto um envio espera o `<ack>` do servidor depois de escrever a mensagem; dentro do prazo do
-/// serviço (`zap_sock::PRAZO_ENVIO`, 45 s), que conta também a cifra e o envio.
+/// Quanto um envio espera o `<ack>` do servidor depois de escrever a mensagem, para saber se ele a
+/// recusou; dentro do prazo do serviço (`zap_sock::PRAZO_ENVIO`, 45 s), que conta também a cifra e
+/// o envio.
 const PRAZO_CONFIRMACAO: Duration = Duration::from_secs(30);
 
 /// Quanto o pareamento espera o socket abrir antes de pedir o código.
@@ -306,7 +307,7 @@ impl Motor for MotorWhatsApp {
             .get_or_insert_with(|| self.gerar_id_mensagem())
             .clone();
         let opcoes = opcoes_envio(&pedido)?;
-        let espera = self.confirmacoes.esperar(&id);
+        let espera = self.confirmacoes.esperar(id);
         let PedidoEnvio { para, mensagem, .. } = pedido;
         let resultado = if sem_cifra_de_conversa(&para) {
             // Canal, lista de transmissão e status não são criações E2E: o envio comum assina

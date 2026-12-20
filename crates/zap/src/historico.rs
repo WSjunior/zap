@@ -9,9 +9,9 @@ use zap_api::{HistoricoMensagens, MensagemUI};
 use zap_historico::{ErroHistorico, Historico};
 use zap_regras::contas::nome_valido;
 
-use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar, bool_go, pasta_de};
+use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar, bool_go};
 use crate::leitura::abrir_leitura;
-use crate::pastas::{caminho_chave, caminhos_conta};
+use crate::pastas::{caminhos_conta, pastas};
 
 /// Tamanho máximo, em bytes, do texto buscado.
 const MAXIMO_BUSCA: usize = 500;
@@ -74,8 +74,9 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
     if args.detalhe && args.id.is_empty() {
         return Err(recusa("--detalhe pede o --id"));
     }
-    let caminhos = caminhos_conta(&pasta_de(args.data.clone(), ctx), &args.conta)?;
-    let banco = abrir_leitura(&caminhos.historico, &caminho_chave(args.data.as_deref(), ctx.ambiente))?;
+    let pastas = pastas(args.data.clone(), ctx.ambiente);
+    let caminhos = caminhos_conta(&pastas.raiz, &args.conta)?;
+    let banco = abrir_leitura(&caminhos.historico, &pastas.chave)?;
     let json = if args.conversa.is_empty() {
         let busca = args.q.to_lowercase();
         let mut conversas = banco.listar_conversas(false)?;
@@ -146,18 +147,14 @@ mod tests {
     /// `zap historico` lê o histórico sem o serviço no ar, em modo leitura, e exige a conta.
     #[test]
     fn historico_le_sem_servico_e_exige_a_conta() {
-        let (raiz, config) = (
-            tempfile::tempdir().expect("pasta"),
-            tempfile::tempdir().expect("config"),
-        );
+        let raiz = tempfile::tempdir().expect("pasta");
         historico_com(
             &raiz.path().join("historico.db"),
-            config.path(),
+            raiz.path(),
             "grupo@g.us",
             "m1",
             "domingo",
         );
-        let ambiente = [("XDG_CONFIG_HOME", texto(config.path()))];
         let r = rodar(
             &[
                 "historico",
@@ -169,7 +166,7 @@ mod tests {
                 "grupo@g.us",
             ],
             "",
-            &ambiente,
+            &[],
             &SocketFalso::default(),
         );
         assert_eq!(r.codigo, 0, "{r:?}");
@@ -183,7 +180,7 @@ mod tests {
         let r = rodar(
             &["historico", "--data", texto(raiz.path())],
             "",
-            &ambiente,
+            &[],
             &SocketFalso::default(),
         );
         assert_eq!(
@@ -198,13 +195,10 @@ mod tests {
     /// Os valores fora da faixa, o cursor sem conversa e a mensagem que não existe saem com 1.
     #[test]
     fn historico_diz_o_que_esta_errado_no_pedido() {
-        let (raiz, config) = (
-            tempfile::tempdir().expect("pasta"),
-            tempfile::tempdir().expect("config"),
-        );
+        let raiz = tempfile::tempdir().expect("pasta");
         historico_com(
             &raiz.path().join("historico.db"),
-            config.path(),
+            raiz.path(),
             "grupo@g.us",
             "m1",
             "domingo",
@@ -233,12 +227,7 @@ mod tests {
                 "--conta",
                 "pessoal",
             ];
-            let r = rodar(
-                &[&base, pedido].concat(),
-                "",
-                &[("XDG_CONFIG_HOME", texto(config.path()))],
-                &SocketFalso::default(),
-            );
+            let r = rodar(&[&base, pedido].concat(), "", &[], &SocketFalso::default());
             assert_eq!((r.codigo, r.erro.as_str()), (1, esperado), "{pedido:?}");
         }
     }
@@ -246,13 +235,10 @@ mod tests {
     /// `--q` filtra os nomes na lista e os textos na página; o cursor continua o da página.
     #[test]
     fn historico_filtra_conversas_e_mensagens() {
-        let (raiz, config) = (
-            tempfile::tempdir().expect("pasta"),
-            tempfile::tempdir().expect("config"),
-        );
+        let raiz = tempfile::tempdir().expect("pasta");
         historico_com(
             &raiz.path().join("historico.db"),
-            config.path(),
+            raiz.path(),
             "grupo@g.us",
             "m1",
             "domingo",
@@ -265,12 +251,7 @@ mod tests {
                 "--conta",
                 "pessoal",
             ];
-            let r = rodar(
-                &[&base, pedido].concat(),
-                "",
-                &[("XDG_CONFIG_HOME", texto(config.path()))],
-                &SocketFalso::default(),
-            );
+            let r = rodar(&[&base, pedido].concat(), "", &[], &SocketFalso::default());
             assert_eq!(r.codigo, 0, "{r:?}");
             serde_json::from_str(&r.saida).expect("JSON")
         };
@@ -300,17 +281,11 @@ mod tests {
     /// dela traz as falas da transcrição.
     #[test]
     fn historico_chamada_mostra_a_linha_e_a_transcricao() {
-        let (raiz, config) = (
-            tempfile::tempdir().expect("pasta"),
-            tempfile::tempdir().expect("config"),
-        );
+        let raiz = tempfile::tempdir().expect("pasta");
         let banco = raiz.path().join("historico.db");
-        historico_com(&banco, config.path(), "a@s.whatsapp.net", "m1", "oi");
-        let chave = zap_historico::Chave::carregar_ou_criar(
-            &config.path().join("zap").join("chave"),
-            &banco,
-        )
-        .expect("chave");
+        historico_com(&banco, raiz.path(), "a@s.whatsapp.net", "m1", "oi");
+        let chave = zap_historico::Chave::carregar_ou_criar(&raiz.path().join("chave"), &banco)
+            .expect("chave");
         let historico = zap_historico::Historico::abrir(&banco, &chave).expect("histórico");
         historico
             .gravar_chamada(&zap_historico::RegistroChamada {
@@ -342,12 +317,7 @@ mod tests {
                 "--conversa",
                 "a@s.whatsapp.net",
             ];
-            let r = rodar(
-                &[&base, pedido].concat(),
-                "",
-                &[("XDG_CONFIG_HOME", texto(config.path()))],
-                &SocketFalso::default(),
-            );
+            let r = rodar(&[&base, pedido].concat(), "", &[], &SocketFalso::default());
             assert_eq!(r.codigo, 0, "{r:?}");
             serde_json::from_str(&r.saida).expect("JSON")
         };

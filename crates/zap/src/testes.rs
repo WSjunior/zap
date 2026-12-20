@@ -149,13 +149,13 @@ impl Socket for SocketFalso {
     }
 }
 
-/// Cria o histórico em `banco`, com a chave em `config` (o `XDG_CONFIG_HOME` do teste), e grava
-/// uma mensagem de texto `id` na `conversa`.
-pub(crate) fn historico_com(banco: &Path, config: &Path, conversa: &str, id: &str, texto: &str) {
+/// Cria o histórico em `banco`, com a chave em `data` (a pasta do `--data` do teste), e grava uma
+/// mensagem de texto `id` na `conversa`.
+pub(crate) fn historico_com(banco: &Path, data: &Path, conversa: &str, id: &str, texto: &str) {
     if let Some(pasta) = banco.parent() {
         std::fs::create_dir_all(pasta).expect("pasta da conta");
     }
-    let chave = Chave::carregar_ou_criar(&config.join("zap").join("chave"), banco).expect("chave");
+    let chave = Chave::carregar_ou_criar(&data.join("chave"), banco).expect("chave");
     zap_historico::Historico::abrir(banco, &chave)
         .expect("histórico")
         .salvar_mensagem(&zap_historico::Mensagem {

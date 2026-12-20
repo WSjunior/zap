@@ -30,29 +30,26 @@ pub(crate) fn pasta_dados(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf 
     )
 }
 
-/// O arquivo da chave do histórico, uma só para todas as contas: `$XDG_CONFIG_HOME/zap/chave`, ou
-/// `~/.config/zap/chave`, com a mesma regra da pasta de dados (no Windows, `%APPDATA%\zap\chave`).
-/// Com `--data` (`data`), na própria pasta de dados.
-pub(crate) fn caminho_chave(
-    data: Option<&Path>,
-    ambiente: &dyn Fn(&str) -> Option<String>,
-) -> PathBuf {
-    pasta_configuracao(data, ambiente).join("chave")
+/// A pasta de dados de um comando e, junto dela, a chave do histórico e o `config.toml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Pastas {
+    pub(crate) raiz: PathBuf,
+    pub(crate) chave: PathBuf,
+    pub(crate) config: PathBuf,
 }
 
-/// O `config.toml` do usuário, ao lado da chave.
-pub(crate) fn caminho_configuracao(
-    data: Option<&Path>,
-    ambiente: &dyn Fn(&str) -> Option<String>,
-) -> PathBuf {
-    pasta_configuracao(data, ambiente).join(Configuracao::ARQUIVO)
-}
-
-fn pasta_configuracao(data: Option<&Path>, ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
-    data.map_or_else(
-        || pasta_xdg(ambiente, "XDG_CONFIG_HOME", "APPDATA", &[".config"]),
-        Path::to_path_buf,
-    )
+/// As pastas pelo `--data` (`data`). Sem ele, a de dados é a [`pasta_dados`], e a chave (uma só
+/// para todas as contas) e o `config.toml` ficam em `$XDG_CONFIG_HOME/zap`, ou `~/.config/zap`, com a
+/// mesma regra (no Windows, `%APPDATA%\zap`). Com ele, os três ficam na pasta informada.
+pub(crate) fn pastas(data: Option<PathBuf>, ambiente: &dyn Fn(&str) -> Option<String>) -> Pastas {
+    let configuracao = data
+        .clone()
+        .unwrap_or_else(|| pasta_xdg(ambiente, "XDG_CONFIG_HOME", "APPDATA", &[".config"]));
+    Pastas {
+        chave: configuracao.join("chave"),
+        config: configuracao.join(Configuracao::ARQUIVO),
+        raiz: data.unwrap_or_else(|| pasta_dados(ambiente)),
+    }
 }
 
 /// Os arquivos da `conta` (a `pessoal` na raiz, as outras em `contas/<nome>`).
@@ -118,7 +115,7 @@ mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
 
-    use super::{caminho_chave, caminho_configuracao, caminhos_conta, pasta_dados};
+    use super::{caminhos_conta, pasta_dados, pastas};
 
     fn ambiente(pares: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let mapa: HashMap<String, String> = pares
@@ -156,9 +153,12 @@ mod tests {
     fn chave_fica_na_pasta_de_configuracao_xdg() {
         let com_xdg = ambiente(&[("XDG_CONFIG_HOME", "/conf"), ("HOME", "/casa")]);
         let sem_xdg = ambiente(&[("XDG_CONFIG_HOME", "conf"), ("HOME", "/casa")]);
-        assert_eq!(caminho_chave(None, &com_xdg), PathBuf::from("/conf/zap/chave"));
         assert_eq!(
-            caminho_chave(None, &sem_xdg),
+            pastas(None, &com_xdg).chave,
+            PathBuf::from("/conf/zap/chave")
+        );
+        assert_eq!(
+            pastas(None, &sem_xdg).chave,
             PathBuf::from("/casa/.config/zap/chave")
         );
     }
@@ -167,15 +167,10 @@ mod tests {
     #[test]
     fn chave_e_configuracao_seguem_a_pasta_de_dados_informada() {
         let ambiente = ambiente(&[("XDG_CONFIG_HOME", "/conf"), ("HOME", "/casa")]);
-        let data = PathBuf::from("/outra/zap");
-        assert_eq!(
-            caminho_chave(Some(&data), &ambiente),
-            PathBuf::from("/outra/zap/chave")
-        );
-        assert_eq!(
-            caminho_configuracao(Some(&data), &ambiente),
-            PathBuf::from("/outra/zap/config.toml")
-        );
+        let outra = pastas(Some(PathBuf::from("/outra/zap")), &ambiente);
+        assert_eq!(outra.raiz, PathBuf::from("/outra/zap"));
+        assert_eq!(outra.chave, PathBuf::from("/outra/zap/chave"));
+        assert_eq!(outra.config, PathBuf::from("/outra/zap/config.toml"));
     }
 
     #[test]

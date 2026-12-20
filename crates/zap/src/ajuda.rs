@@ -97,7 +97,8 @@ API LOCAL (para programas e agentes)
   marcam nada como lido.
 
 CONFIGURAÇÃO ~/.config/zap/config.toml (ou $XDG_CONFIG_HOME/zap/config.toml)
-  Opcional. O serve lê o arquivo ao subir; o modelo é o config.exemplo.toml.
+  Opcional. O serve lê o arquivo ao subir; o modelo é o config.exemplo.toml. Com --data,
+  fica na pasta informada.
   fuso                             Fuso das mensagens agendadas e dos horários; o padrão é o
                                    do sistema.
 

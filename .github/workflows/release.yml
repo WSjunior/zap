@@ -104,6 +104,9 @@ jobs:
           GST: ${{ steps.gst.outputs.environment-path }}
         run: |
           # Nome sem a versão: o instalar.ps1 baixa sempre releases/latest/download/<nome>.
+          # O zap.exe vai sozinho no pacote do C1: só pode importar DLL que o Windows já traz.
+          python .github/dll_fora_do_windows.py target/dist/zap.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $nome = 'zap-x86_64-windows'
           python .github/empacotar_windows.py $env:GST target/dist $nome $env:GITHUB_REF_NAME
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -111,9 +114,6 @@ jobs:
           Compress-Archive $nome "$nome.zip"
           $hash = (Get-FileHash "$nome.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $nome.zip" | Out-File -Encoding ascii "$nome.zip.sha256"
-          # O zap.exe vai sozinho no pacote do C1: só pode importar DLL que o Windows já traz.
-          python .github/dll_fora_do_windows.py target/dist/zap.exe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Compress-Archive target/dist/zap.exe "zap_$($env:GITHUB_REF_NAME.TrimStart('v'))_windows_amd64.zip"
       - uses: actions/upload-artifact@v7.0.2
         with:

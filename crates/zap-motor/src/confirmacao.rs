@@ -26,18 +26,20 @@ pub(crate) struct Espera {
 
 impl Confirmacoes {
     /// Registra a espera antes do envio: o `<ack>` pode chegar antes de o envio devolver.
-    pub(crate) fn esperar(self: &Arc<Self>, id: &str) -> Espera {
+    pub(crate) fn esperar(self: &Arc<Self>, id: String) -> Espera {
         let (aviso, resposta) = oneshot::channel();
-        self.lista().insert(id.to_owned(), aviso);
+        self.lista().insert(id.clone(), aviso);
         Espera {
             confirmacoes: Arc::clone(self),
-            id: id.to_owned(),
+            id,
             resposta,
         }
     }
 
     fn lista(&self) -> std::sync::MutexGuard<'_, HashMap<String, oneshot::Sender<Option<String>>>> {
-        self.pendentes.lock().unwrap_or_else(PoisonError::into_inner)
+        self.pendentes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -48,7 +50,11 @@ impl EventHandler for Confirmacoes {
         };
         // O recibo que esta conta manda leva o ID da mensagem recebida: o ack dele não conta. Sem
         // classe, vale como o da mensagem.
-        if ack.class.as_deref().is_some_and(|classe| classe != "message") {
+        if ack
+            .class
+            .as_deref()
+            .is_some_and(|classe| classe != "message")
+        {
             return;
         }
         if let Some(aviso) = self.lista().remove(&ack.id) {
@@ -62,13 +68,20 @@ impl EventHandler for Confirmacoes {
 }
 
 impl Espera {
-    /// O resultado do envio pelo `<ack>`: o nack vira [`ErroMotor::EnvioRecusado`], e sem `<ack>`
-    /// dentro do `prazo` fica [`ErroMotor::PrazoEsgotado`], porque a mensagem pode ter saído.
+    /// O resultado do envio pelo `<ack>`: o nack vira [`ErroMotor::EnvioRecusado`]. Sem `<ack>` dentro
+    /// do `prazo` (a conexão caiu depois de escrever), a mensagem pode ter saído e o envio segue como
+    /// feito, com aviso no log: como erro, ela ficaria fora do histórico.
     pub(crate) async fn resultado(mut self, prazo: Duration) -> Result<(), ErroMotor> {
         match tokio::time::timeout(prazo, &mut self.resposta).await {
-            Ok(Ok(None)) => Ok(()),
             Ok(Ok(Some(codigo))) => Err(ErroMotor::EnvioRecusado(codigo)),
-            Ok(Err(_)) | Err(_) => Err(ErroMotor::PrazoEsgotado),
+            Ok(Ok(None)) => Ok(()),
+            Ok(Err(_)) | Err(_) => {
+                log::warn!(
+                    "envio {} sem confirmação do WhatsApp em {prazo:?}; a mensagem pode não ter saído",
+                    self.id
+                );
+                Ok(())
+            }
         }
     }
 }
@@ -92,11 +105,11 @@ mod tests {
 
     const PRAZO: Duration = Duration::from_secs(30);
 
-    fn ack(id: &str, classe: &str, erro: Option<&str>) -> Arc<Event> {
+    fn ack(id: &str, classe: Option<&str>, erro: Option<&str>) -> Arc<Event> {
         Arc::new(Event::ServerAck(
             ServerAck::builder()
                 .id(id.to_owned())
-                .class(classe.to_owned())
+                .maybe_class(classe.map(str::to_owned))
                 .maybe_error(erro.map(str::to_owned))
                 .build(),
         ))
@@ -104,37 +117,39 @@ mod tests {
 
     #[tokio::test]
     async fn nack_do_envio_vira_recusa_com_o_codigo() {
-        let confirmacoes = Arc::new(Confirmacoes::default());
-        let espera = confirmacoes.esperar("3EB0A");
+        for classe in [Some("message"), None] {
+            let confirmacoes = Arc::new(Confirmacoes::default());
+            let espera = confirmacoes.esperar("3EB0A".to_owned());
 
-        confirmacoes.handle_event(ack("3EB0A", "message", Some("463")));
+            confirmacoes.handle_event(ack("3EB0A", classe, Some("463")));
 
-        assert_eq!(
-            espera.resultado(PRAZO).await,
-            Err(ErroMotor::EnvioRecusado("463".to_owned()))
-        );
+            assert_eq!(
+                espera.resultado(PRAZO).await,
+                Err(ErroMotor::EnvioRecusado("463".to_owned())),
+                "classe {classe:?}"
+            );
+        }
     }
 
     #[tokio::test]
     async fn ack_sem_erro_confirma_o_envio() {
         let confirmacoes = Arc::new(Confirmacoes::default());
-        let espera = confirmacoes.esperar("3EB0B");
+        let espera = confirmacoes.esperar("3EB0B".to_owned());
 
-        confirmacoes.handle_event(ack("3EB0B", "message", None));
+        confirmacoes.handle_event(ack("3EB0B", Some("message"), None));
 
         assert_eq!(espera.resultado(PRAZO).await, Ok(()));
     }
 
+    /// Sem `<ack>` no prazo (a conexão caiu depois de escrever) a mensagem pode ter saído: o envio
+    /// segue como feito, para ela entrar no histórico.
     #[tokio::test(start_paused = true)]
     async fn ack_de_recibo_com_o_mesmo_id_nao_decide_o_envio() {
         let confirmacoes = Arc::new(Confirmacoes::default());
-        let espera = confirmacoes.esperar("3EB0C");
+        let espera = confirmacoes.esperar("3EB0C".to_owned());
 
-        confirmacoes.handle_event(ack("3EB0C", "receipt", Some("479")));
+        confirmacoes.handle_event(ack("3EB0C", Some("receipt"), Some("479")));
 
-        assert_eq!(
-            espera.resultado(PRAZO).await,
-            Err(ErroMotor::PrazoEsgotado)
-        );
+        assert_eq!(espera.resultado(PRAZO).await, Ok(()));
     }
 }

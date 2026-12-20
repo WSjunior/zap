@@ -10,7 +10,7 @@
 
 ## Release
 - Subir versão: `version` do `[workspace.package]` no `Cargo.toml`, `cargo update -w --offline` (o `Cargo.lock` guarda a versão de cada crate), commit `Versão X.Y.Z`, tag anotada `git tag -a vX.Y.Z -m vX.Y.Z` e push da `main` e da tag.
-- A tag dispara o `release.yml`, que recusa tag diferente da versão, compila no perfil `dist` e publica `zap-x86_64-linux.tar.gz`, com as notas de `.github/notas/vX.Y.Z.md` quando o arquivo existe (senão, geradas pelo GitHub). O CI roda à parte e não segura o release: confira os dois com `gh run list`.
+- A tag dispara o `release.yml`, que recusa tag diferente da versão, compila no perfil `dist` e publica `zap-x86_64-linux.tar.gz` e os pacotes `zap_<versão>_<os>_<arch>` com o `checksums.txt` (tag com hífen sai como pré-release), com as notas de `.github/notas/vX.Y.Z.md` quando o arquivo existe (senão, geradas pelo GitHub). O CI roda à parte e não segura o release: confira os dois com `gh run list`.
 
 ## Testes
 - Rust, sempre um crate e com filtro: `make test CRATE=<crate> FILTRO=<filtro>` ou `cargo nextest run -p <crate> <filtro>`. Sem `CRATE`, o `make test` falha.

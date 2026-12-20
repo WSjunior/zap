@@ -127,7 +127,7 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
             };
             adicionar(&raiz, nome, politica.as_ref(), args.sem_servico, ctx)
         }
-        ("remover", Some(nome)) => remover(&raiz, &nome, &args, ctx),
+        ("remover", Some(nome)) => remover(&raiz, &nome, args.forcar, args.sem_servico, ctx),
         ("agente", Some(nome)) => agente(&raiz, &nome, &args, ctx),
         _ => Err(ErroCli::Mensagem(USO.to_owned())),
     }
@@ -186,34 +186,38 @@ fn adicionar(
         let _ = fs::remove_dir(&caminhos.pasta);
         return Err(erro.into());
     }
-    if sem_servico {
-        writeln!(ctx.saida, "{nome}")?;
-        return Ok(());
+    if !sem_servico {
+        let unidade = unidade(&nome);
+        if let Err(erro) = (ctx.systemctl)(&["enable", "--now", &unidade]) {
+            // A pasta acabou de ser criada: só sai se ainda estiver vazia (a marca sai antes).
+            let _ = desmarcar_conta(raiz, &nome);
+            let _ = fs::remove_dir(&caminhos.pasta);
+            return Err(ErroCli::Mensagem(format!(
+                "não foi possível ligar o serviço {unidade}: {erro}"
+            )));
+        }
+        ctx.socket.estado(&caminhos.socket, ESPERA_SERVICO)?;
     }
-    let unidade = unidade(&nome);
-    if let Err(erro) = (ctx.systemctl)(&["enable", "--now", &unidade]) {
-        // A pasta acabou de ser criada: só sai se ainda estiver vazia (a marca sai antes).
-        let _ = desmarcar_conta(raiz, &nome);
-        let _ = fs::remove_dir(&caminhos.pasta);
-        return Err(ErroCli::Mensagem(format!(
-            "não foi possível ligar o serviço {unidade}: {erro}"
-        )));
-    }
-    ctx.socket.estado(&caminhos.socket, ESPERA_SERVICO)?;
     writeln!(ctx.saida, "{nome}")?;
     Ok(())
 }
 
 /// Desliga o serviço (fora com `--sem-servico`) e apaga os dados da conta. Sem `--forcar`, só a
 /// conta que não está no WhatsApp: a conectada perderia o histórico guardado aqui.
-fn remover(raiz: &Path, nome: &str, args: &ArgsContas, ctx: &mut Contexto<'_>) -> Result<(), ErroCli> {
+fn remover(
+    raiz: &Path,
+    nome: &str,
+    forcar: bool,
+    sem_servico: bool,
+    ctx: &mut Contexto<'_>,
+) -> Result<(), ErroCli> {
     if nome == PESSOAL || !nome_valido(nome) || !listar_contas(raiz)?.iter().any(|c| c == nome) {
         return Err(ErroCli::Mensagem(format!(
             "não há uma conta {nome} que possa ser removida"
         )));
     }
     let caminhos = caminhos_conta(raiz, nome)?;
-    if !args.forcar {
+    if !forcar {
         let estado = ctx.socket.estado(&caminhos.socket, Duration::ZERO)?;
         if estado.pareamento.is_none() {
             return Err(ErroCli::Mensagem(format!(
@@ -222,7 +226,7 @@ fn remover(raiz: &Path, nome: &str, args: &ArgsContas, ctx: &mut Contexto<'_>) -
             )));
         }
     }
-    if !args.sem_servico {
+    if !sem_servico {
         let unidade = unidade(nome);
         (ctx.systemctl)(&["disable", "--now", &unidade]).map_err(|erro| {
             ErroCli::Mensagem(format!(
@@ -269,7 +273,7 @@ fn agente(
         let marcada = !matches!(lida, Ok(None));
         desmarcar_conta(raiz, nome)?;
         if marcada {
-            trocar_papel(raiz, nome, anterior.as_deref(), args, ctx)?;
+            reiniciar(raiz, nome, anterior.as_deref(), args.sem_servico, ctx)?;
         }
         writeln!(ctx.saida, "conta {nome} desmarcada")?;
         return Ok(());
@@ -279,7 +283,7 @@ fn agente(
     let politica = args.politica(atual.as_ref())?;
     gravar_conta(raiz, nome, &politica)?;
     if atual.is_none() {
-        trocar_papel(raiz, nome, anterior.as_deref(), args, ctx)?;
+        reiniciar(raiz, nome, anterior.as_deref(), args.sem_servico, ctx)?;
     }
     mostrar(Some(&politica), ctx)
 }
@@ -301,34 +305,24 @@ fn mostrar(politica: Option<&Politica>, ctx: &mut Contexto<'_>) -> Result<(), Er
     Ok(())
 }
 
-/// O serviço só vê o papel novo ao subir: reinicia o da conta ou, com `--sem-servico`, avisa que quem
-/// cuida do `zap serve` precisa reiniciá-lo.
-fn trocar_papel(
+/// Reinicia o serviço da conta, que decide o papel ao subir, e espera ele atender de novo. Se o
+/// systemd recusa, o `conta.toml` volta ao `anterior` (ausente quando `None`): o serviço segue com
+/// o papel de antes e repetir o comando tenta de novo. Com `sem_servico`, só avisa que quem cuida do
+/// `zap serve` precisa reiniciá-lo.
+fn reiniciar(
     raiz: &Path,
     nome: &str,
     anterior: Option<&[u8]>,
-    args: &ArgsContas,
+    sem_servico: bool,
     ctx: &mut Contexto<'_>,
 ) -> Result<(), ErroCli> {
-    if args.sem_servico {
+    if sem_servico {
         writeln!(
             ctx.erro,
             "reinicie o zap serve da conta {nome} para o papel novo valer"
         )?;
         return Ok(());
     }
-    reiniciar(raiz, nome, anterior, ctx)
-}
-
-/// Reinicia o serviço da conta, que decide o papel ao subir, e espera ele atender de novo. Se o
-/// systemd recusa, o `conta.toml` volta ao `anterior` (ausente quando `None`): o serviço segue com
-/// o papel de antes e repetir o comando tenta de novo.
-fn reiniciar(
-    raiz: &Path,
-    nome: &str,
-    anterior: Option<&[u8]>,
-    ctx: &mut Contexto<'_>,
-) -> Result<(), ErroCli> {
     let unidade = unidade(nome);
     if let Err(erro) = (ctx.systemctl)(&["restart", &unidade]) {
         let desfeito = restaurar_conta(raiz, nome, anterior);
@@ -591,7 +585,14 @@ mod tests {
         let data = outra.path().to_str().expect("UTF-8");
 
         let r = a.rodar(&[
-            "contas", "adicionar", "bot", "--agente", "--dono", DONO, "--sem-servico", "--data",
+            "contas",
+            "adicionar",
+            "bot",
+            "--agente",
+            "--dono",
+            DONO,
+            "--sem-servico",
+            "--data",
             data,
         ]);
 
@@ -625,7 +626,14 @@ mod tests {
         assert!(a.chamadas.borrow().is_empty(), "{:?}", a.chamadas.borrow());
 
         let r = a.rodar(&[
-            "contas", "agente", "loja", "--dono", DONO, "--data", data, "--sem-servico",
+            "contas",
+            "agente",
+            "loja",
+            "--dono",
+            DONO,
+            "--data",
+            data,
+            "--sem-servico",
         ]);
         assert_eq!(r.codigo, 0, "{r:?}");
         assert!(r.erro.contains("reinicie o zap serve"), "{r:?}");

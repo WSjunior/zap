@@ -18,7 +18,7 @@ use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar, pasta_de};
 use crate::duracao;
 use crate::leitura::abrir_leitura;
 use crate::mime;
-use crate::pastas::{caminho_chave, caminhos_conta};
+use crate::pastas::{caminhos_conta, pastas};
 use crate::texto::{citar, escapar_html, ler_texto};
 
 /// Espera padrão do serviço no socket (logo depois do boot, por exemplo).
@@ -99,8 +99,8 @@ pub(crate) fn send(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), 
     if args.to.is_empty() {
         return Err(ErroCli::Mensagem("informe --to".to_owned()));
     }
-    let chave = caminho_chave(args.data.as_deref(), ctx.ambiente);
-    let raiz = pasta_de(args.data, ctx);
+    let pastas = pastas(args.data, ctx.ambiente);
+    let raiz = pastas.raiz;
     let caminhos = caminhos_conta(&raiz, &args.conta)?;
     if !e_principal(&args.conta) && zap_sock::ler_conta(&raiz, &args.conta)?.is_some() {
         let mut pedido = PedidoEnvio {
@@ -120,8 +120,7 @@ pub(crate) fn send(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), 
         ));
     }
     let texto = ler_texto(ctx.entrada)?;
-    let conhecidos =
-        abrir_leitura(&caminhos.historico, &chave)?.candidatos()?;
+    let conhecidos = abrir_leitura(&caminhos.historico, &pastas.chave)?.candidatos()?;
     let alvo = destino::resolver(&args.to, &conhecidos)?;
     let pedido = PedidoEnvio {
         para: alvo.jid.clone(),
@@ -385,10 +384,8 @@ mod tests {
     #[test]
     fn send_pessoal_resolve_o_destino_no_historico_e_cita_o_nome() {
         let raiz = pasta();
-        let config = pasta();
         let banco = raiz.path().join("historico.db");
-        let chave = Chave::carregar_ou_criar(&config.path().join("zap").join("chave"), &banco)
-            .expect("chave");
+        let chave = Chave::carregar_ou_criar(&raiz.path().join("chave"), &banco).expect("chave");
         Historico::abrir(&banco, &chave)
             .expect("histórico")
             .salvar_mensagem(&Mensagem {
@@ -410,7 +407,7 @@ mod tests {
                 "120363000000000001@g.us",
             ],
             "Bom dia\n",
-            &[("XDG_CONFIG_HOME", texto(config.path()))],
+            &[],
             &socket,
         );
         assert_eq!(

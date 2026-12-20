@@ -67,7 +67,7 @@ O `make install` compila e copia tudo para `~/.local`: nada do que roda fica na 
 | Chave do histórico | `~/.config/zap/chave` |
 | Sessão, histórico e mídia | `~/.local/share/zap` |
 
-As pastas seguem o XDG (`$XDG_CONFIG_HOME`, `$XDG_DATA_HOME`). Guarde a `chave` junto do backup dos dados: sem ela o histórico não abre.
+As pastas seguem o XDG (`$XDG_CONFIG_HOME`, `$XDG_DATA_HOME`). Guarde a `chave` junto do backup dos dados: sem ela o histórico não abre. Com `--data <pasta>` (uma instalação à parte, supervisionada por outro programa), a configuração e a chave ficam nessa pasta, junto dos dados.
 
 Para atualizar pelo código, repita o `make install`: no fim ele reinicia os serviços que estiverem rodando, e a janela aberta passa a usar a versão nova quando for reaberta. Para remover o programa e manter os dados: `make uninstall`.
 

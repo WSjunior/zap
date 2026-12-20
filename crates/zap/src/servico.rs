@@ -30,13 +30,11 @@ use zap_servico::{
 use zap_sock::{Cliente, ErroSock, LeituraConta};
 
 use crate::audio::AudioDoSistema;
-use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar, pasta_de};
+use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar};
 use crate::conexao::{Abertura, Conectada, conectar};
 use crate::motor::{FabricaMotor, WhatsApp};
 use crate::pareamento::{MAXIMO_HISTORICO, SILENCIO_HISTORICO};
-use crate::pastas::{
-    Caminhos, caminho_chave, caminho_configuracao, caminhos_conta, garantir_pasta,
-};
+use crate::pastas::{Caminhos, caminhos_conta, garantir_pasta, pastas};
 use crate::ponte::Ponte;
 
 /// `zap serve`: conecta a conta, grava o histórico e atende a API local no socket da conta.
@@ -129,11 +127,12 @@ fn e_agente(nome: &str, lida: LeituraConta) -> bool {
 /// Os de [`servir`].
 pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), ErroCli> {
     let args: ArgsServe = analisar("serve", argumentos, ErroDeFlag::Sair, ctx)?;
+    let pastas = pastas(args.data, ctx.ambiente);
     let opcoes = Opcoes {
-        chave: caminho_chave(args.data.as_deref(), ctx.ambiente),
-        config: caminho_configuracao(args.data.as_deref(), ctx.ambiente),
-        raiz: pasta_de(args.data, ctx),
+        raiz: pastas.raiz,
         conta: args.conta,
+        chave: pastas.chave,
+        config: pastas.config,
     };
     // A conta removida enquanto o vigia a subia: a pasta não volta vazia.
     #[cfg(windows)]
