@@ -511,22 +511,59 @@ fn resposta_que_falhou_aparece_no_painel_sem_contar_como_incerta() {
     let estado = b.db.estado_agente().expect("estado");
 
     assert_eq!(estado.respostas_incertas, 1, "{estado:?}");
-    let mut respostas: Vec<(&str, &str)> = estado
+    let mut respostas: Vec<(&str, &str, &str)> = estado
         .ocorrencias
         .iter()
         .filter(|o| o.origem == "Resposta")
-        .map(|o| (o.identidade.as_str(), o.erro.as_str()))
+        .map(|o| (o.identidade.as_str(), o.estado.as_str(), o.erro.as_str()))
         .collect();
     respostas.sort_unstable();
     assert_eq!(
         respostas,
         [
-            ("resposta-falha", "este número não tem WhatsApp"),
+            ("resposta-falha", "falha", "este número não tem WhatsApp"),
             (
                 "resposta-incerta",
+                "incerto",
                 "A tentativa não teve confirmação local; confira antes de repetir."
             ),
         ],
         "a falha sumiu do painel ou a enviada apareceu"
     );
+}
+
+/// O painel de quem consome o `GET /automacao` separa o pedido que falhou do que ficou incerto
+/// pelo estado, não pelo texto do motivo.
+#[test]
+fn pedido_que_falhou_e_o_interrompido_trazem_o_proprio_estado() {
+    let b = abrir_teste();
+    let p = politica(&[], &[]);
+    for id in ["P1", "P2"] {
+        b.db.salvar_mensagem_nova(&mensagem(DONO, id, DONO, 100, "texto", "olá"), &p)
+            .expect("salvar");
+    }
+    let pendentes = b.db.pendentes_agente(&p, 0, AGORA).expect("pendentes");
+    let (falhou, interrompido) = (pendentes[0].mensagem.seq, pendentes[1].mensagem.seq);
+    b.db.assumir_agente(&p, falhou, "gateway").expect("assumir");
+    b.db.concluir_agente(falhou, "gateway", "falha", "sem resposta")
+        .expect("concluir");
+    b.db.assumir_agente(&p, interrompido, "gateway")
+        .expect("assumir");
+    b.db.iniciar_agente("outro-gateway").expect("iniciar");
+
+    let estado = b.db.estado_agente().expect("estado");
+
+    let mut pedidos: Vec<(String, &str)> = estado
+        .ocorrencias
+        .iter()
+        .filter(|o| o.origem == "Pedido")
+        .map(|o| (o.identidade.clone(), o.estado.as_str()))
+        .collect();
+    pedidos.sort_unstable();
+    let mut esperado = vec![
+        (falhou.to_string(), "falha"),
+        (interrompido.to_string(), "incerto"),
+    ];
+    esperado.sort_unstable();
+    assert_eq!(pedidos, esperado, "{estado:?}");
 }
