@@ -1,6 +1,9 @@
 # Release a cada tag v*: os binários no perfil dist, publicados na página de releases com o
 # checksum. Linux: .tar.gz com units, atalho e ícone, instalável por `make instalar`. Windows: .zip
 # com os .exe, o ffmpeg e só a parte do GStreamer que a janela usa, instalável pelo instalar.ps1.
+# Para quem instala o zap por conta própria (o Hangar): zap_<versão>_<os>_<arch>.tar.gz|zip com o
+# zap sozinho na raiz e o checksums.txt. Tag com "-" (v0.4.0-rc.1) sai como pré-release, fora do
+# releases/latest que o instalar.sh e o zap atualizar baixam.
 name: Release
 
 on:
@@ -50,11 +53,14 @@ jobs:
             Makefile > "$nome/Makefile"
           tar -czf "$nome.tar.gz" "$nome"
           sha256sum "$nome.tar.gz" > "$nome.tar.gz.sha256"
+          tar -czf "zap_${GITHUB_REF_NAME#v}_linux_amd64.tar.gz" -C target/dist zap
           echo "PACOTE=$nome" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: linux
-          path: ${{ env.PACOTE }}.tar.gz*
+          path: |
+            ${{ env.PACOTE }}.tar.gz*
+            zap_*_linux_amd64.tar.gz
           if-no-files-found: error
 
   windows:
@@ -105,10 +111,16 @@ jobs:
           Compress-Archive $nome "$nome.zip"
           $hash = (Get-FileHash "$nome.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $nome.zip" | Out-File -Encoding ascii "$nome.zip.sha256"
+          # O zap.exe vai sozinho no pacote do C1: só pode importar DLL que o Windows já traz.
+          python .github/dll_fora_do_windows.py target/dist/zap.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Compress-Archive target/dist/zap.exe "zap_$($env:GITHUB_REF_NAME.TrimStart('v'))_windows_amd64.zip"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: windows
-          path: zap-x86_64-windows.zip*
+          path: |
+            zap-x86_64-windows.zip*
+            zap_*_windows_amd64.zip
           if-no-files-found: error
 
   publicar:
@@ -125,6 +137,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           notas=.github/notas/${GITHUB_REF_NAME}.md
+          (cd pacotes && sha256sum zap_*_linux_amd64.tar.gz zap_*_windows_amd64.zip > checksums.txt)
           args=(--title "$GITHUB_REF_NAME" --verify-tag)
           if [ -f "$notas" ]; then args+=(--notes-file "$notas"); else args+=(--generate-notes); fi
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" pacotes/* "${args[@]}"

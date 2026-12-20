@@ -48,6 +48,7 @@ wacore-binary.workspace = true
 waproto.workspace = true
 
 [build-dependencies]
+static_vcruntime.workspace = true
 winresource.workspace = true
 
 [lints]
