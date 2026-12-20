@@ -27,6 +27,7 @@ pub(crate) const ROTAS_CONEXAO: &[Rota<Conexao>] = &[
     rota!(Get "/api/estado", estado),
     rota!(Post "/api/pareamento/qr", qr),
     rota!(Post "/api/pareamento/codigo", codigo),
+    rota!(Post "/api/desconectar", sem_sessao),
 ];
 
 /// A resposta das rotas que precisam da conta conectada. É 4xx, fora o 409: quem mandava uma
@@ -56,6 +57,14 @@ async fn estado(conexao: Arc<Conexao>, _pedido: Pedido) -> Saida {
             pareamento: Some(conexao.estado()),
             ..EstadoConexao::default()
         },
+    ))
+}
+
+/// `POST /api/desconectar` sem sessão: não há o que desconectar.
+async fn sem_sessao(_conexao: Arc<Conexao>, _pedido: Pedido) -> Saida {
+    Err(erros::falhar(
+        StatusCode::CONFLICT,
+        "a conta não tem sessão para desconectar",
     ))
 }
 

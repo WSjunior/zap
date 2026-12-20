@@ -72,6 +72,7 @@ pub(crate) use rota;
 /// `/eventos`...) e o `/perfil/foto`. O inventário (`docs/porte/inventario.md`) lista as mesmas.
 pub(crate) const ROTAS: &[Rota<Api>] = &[
     rota!(Get "/api/estado", conta::estado),
+    rota!(Post "/api/desconectar", conta::desconectar),
     rota!(Get "/api/conversas", conversas::conversas),
     rota!(Get "/api/conversas/{jid}", conversas::resumo),
     rota!(Get "/api/conversas/{jid}/mensagens", conversas::mensagens),

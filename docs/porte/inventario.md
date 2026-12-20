@@ -18,6 +18,7 @@ agente; nas outras, 404.
 | Rota | Tratador |
 |---|---|
 | `GET /api/estado` | `conta::estado` |
+| `POST /api/desconectar` | `conta::desconectar` |
 | `GET /api/conversas` | `conversas::conversas` |
 | `GET /api/conversas/{jid}` | `conversas::resumo` |
 | `GET /api/conversas/{jid}/mensagens` | `conversas::mensagens` |
@@ -161,7 +162,7 @@ comprimido entre a janela e o motor, só nas contas de pessoa), em
 | cliente do socket: espera de 200 ms, repete só a conexão, prazo do envio + 15 s | `espera_tenta_a_cada_200_ms_ate_o_teto` (zap-sock/src/transporte.rs); `prazo_do_envio_e_o_do_go` (zap-sock/src/cliente.rs); `pedido_sai_uma_vez_quando_o_servico_sobe_durante_a_espera` (zap-sock/src/transporte.rs) |
 | envio por chave: a reserva "incerto" impede o reenvio depois de perder a confirmação | `socket_envio_com_chave_incerto_nao_repete` (zap-servico/tests/servico/rotas/socket.rs); `ponte_nao_repete_resposta_apos_perder_confirmacao` (zap-servico/tests/servico/agente/api.rs); `falha_que_nao_saiu_nao_conta_como_incerta_nem_repete` (zap-servico/tests/servico/agente/api.rs) |
 | resposta do agente só ao pedido assumido pelo mesmo processo (`X-Zap-Gateway` e `X-Zap-Seq`) | `concluir_so_pelo_gateway_que_assumiu_e_com_estado_valido` (zap-servico/tests/servico/agente/fila.rs); `resposta_no_grupo_so_ao_pedido_assumido_e_enquanto_o_grupo_vale` (zap-servico/tests/servico/agente/grupo.rs) |
-| sem sessão, a conta atende só o estado, os eventos e os pedidos de QR code e de código; as outras rotas respondem 412 | `estado_traz_a_conexao_em_andamento` (zap-servico/src/servidor/rotas/conexao.rs); `envio_sem_conta_responde_que_nao_saiu` (zap-servico/src/servidor/rotas/conexao.rs); `codigo_vai_com_o_telefone_so_em_digitos` (zap-servico/src/servidor/rotas/conexao.rs) |
+| sem sessão, a conta atende só o estado, os eventos e os pedidos de QR code e de código, e o `POST /api/desconectar` responde 409; as outras rotas respondem 412 | `estado_traz_a_conexao_em_andamento` (zap-servico/src/servidor/rotas/conexao.rs); `desconectar_pela_api_volta_a_conta_para_a_conexao_e_mantem_o_historico` (zap/src/servico.rs); `envio_sem_conta_responde_que_nao_saiu` (zap-servico/src/servidor/rotas/conexao.rs); `codigo_vai_com_o_telefone_so_em_digitos` (zap-servico/src/servidor/rotas/conexao.rs) |
 
 ## Eventos SSE
 

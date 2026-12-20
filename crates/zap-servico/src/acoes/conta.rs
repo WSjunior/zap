@@ -1,10 +1,11 @@
 //! Perfil e privacidade da conta: ler e mudar. A foto da conta fica em `fotos` (5.3).
 
 use zap_api::{Perfil, Privacidade};
-use zap_motor_contrato::CategoriaPrivacidade;
+use zap_motor_contrato::{CategoriaPrivacidade, ErroMotor};
 
 use super::erro::invalido;
 use super::{Acoes, ErroAcao};
+use crate::gravador::Encerramento;
 
 /// Maior nome de exibição aceito pelo WhatsApp, em caracteres.
 const MAX_NOME_PROPRIO: usize = 25;
@@ -16,6 +17,42 @@ const MAX_RECADO: usize = 139;
 const VALORES_CONTATOS: &[&str] = &["all", "contacts", "contact_blacklist", "none"];
 
 impl Acoes {
+    /// Logout no WhatsApp: o aparelho sai dos aparelhos conectados do número e a sessão
+    /// encerra ([`Encerramento::Desconectada`]); o `zap serve` apaga só a sessão e volta a esperar
+    /// a conexão, com o histórico e a chave no lugar. Depois do pedido a sessão não serve mais,
+    /// mesmo que o WhatsApp não confirme.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroAcao::Conflito`] sem conexão ou com outro logout em andamento (nada foi pedido e a
+    /// sessão continua); [`ErroAcao::Motor`] quando o WhatsApp não confirma o logout ou não
+    /// responde a tempo.
+    pub async fn desconectar(&self) -> Result<(), ErroAcao> {
+        if !self.gravador.comecar_saida() {
+            return Err(ErroAcao::Conflito(
+                "o logout desta conta já está em andamento".to_owned(),
+            ));
+        }
+        match self.prazo(self.motor().sair()).await {
+            Err(ErroAcao::Motor(ErroMotor::Desconectado)) => {
+                self.gravador.soltar_saida();
+                Err(ErroAcao::Conflito(
+                    "a conta não está conectada ao WhatsApp; tente de novo quando conectar"
+                        .to_owned(),
+                ))
+            }
+            resultado => {
+                self.gravador.encerrar(Encerramento::Desconectada);
+                resultado.map_err(|erro| {
+                    ErroAcao::Motor(ErroMotor::Motor(format!(
+                        "o WhatsApp não confirmou o logout ({erro}); a sessão daqui saiu, confira \
+                         os aparelhos conectados no celular"
+                    )))
+                })
+            }
+        }
+    }
+
     /// O nome de exibição, o recado e a foto da conta; recado e foto vêm do WhatsApp, e a foto
     /// cai no histórico quando ele não informa.
     ///

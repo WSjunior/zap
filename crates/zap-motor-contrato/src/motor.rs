@@ -69,6 +69,17 @@ pub trait Motor: Send + Sync {
     /// Telefone inválido, conta já pareada ou recusa do servidor.
     async fn parear_por_codigo(&self, telefone: &str) -> Result<String, ErroMotor>;
 
+    /// Tira este aparelho dos aparelhos conectados do número (logout no WhatsApp) e encerra o
+    /// motor, que não volta a conectar; a sessão gravada, o histórico e a chave ficam. Sem conexão,
+    /// não pede nada e o motor continua.
+    /// Motor: `Client::logout` (`src/client/lifecycle.rs:2009`).
+    ///
+    /// # Errors
+    ///
+    /// [`ErroMotor::Desconectado`] sem conexão para pedir, e a recusa do servidor ao logout
+    /// (depois dela o motor também está encerrado).
+    async fn sair(&self) -> Result<(), ErroMotor>;
+
     // Envio.
 
     /// Envia uma mensagem, com o ID e a expiração do pedido.

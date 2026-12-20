@@ -64,6 +64,9 @@ pub enum Encerramento {
     /// Outra conexão assumiu a sessão ([`EventoMotor::SessaoSubstituida`]).
     #[error("outra conexão com a mesma sessão assumiu; confira se há outro zap serve rodando")]
     SessaoSubstituida,
+    /// Logout pedido pela API (`POST /api/desconectar`).
+    #[error("conta desconectada pela API; conecte de novo pela janela do zap")]
+    Desconectada,
 }
 
 /// O que falta para o histórico estar em dia.
@@ -168,6 +171,9 @@ struct Nucleo {
     /// `@lid` -> telefone, vindo dos lotes de histórico.
     lids: Mutex<HashMap<String, String>>,
     offline_completo: AtomicBool,
+    /// O logout pedido pela API está em andamento: o `SessaoEncerrada` que ele publica é dele, não
+    /// do celular.
+    saindo: AtomicBool,
     fim: watch::Sender<Option<Encerramento>>,
     lotes: watch::Sender<Lotes>,
     adiados: Mutex<estado::Adiados>,
@@ -202,6 +208,7 @@ impl Gravador {
                 extensao,
                 lids: Mutex::default(),
                 offline_completo: AtomicBool::new(false),
+                saindo: AtomicBool::new(false),
                 fim: watch::Sender::new(None),
                 lotes: watch::Sender::new(Lotes::default()),
                 adiados: Mutex::default(),
@@ -251,6 +258,9 @@ impl Gravador {
             EventoMotor::ListaDeBloqueio(jids) => {
                 log::info!("lista de bloqueio lida: {} contatos", jids.len());
                 *travar(&self.nucleo.bloqueados) = jids;
+            }
+            EventoMotor::SessaoEncerrada { .. } if self.nucleo.saindo.load(Ordering::Acquire) => {
+                self.encerrar(Encerramento::Desconectada);
             }
             EventoMotor::SessaoEncerrada { motivo } => {
                 log::warn!("aparelho desvinculado no celular (motivo {motivo})");
@@ -420,7 +430,20 @@ impl Gravador {
         }
     }
 
-    fn encerrar(&self, motivo: Encerramento) {
+    /// Marca o logout pedido pela API como em andamento; `false` quando outro já estava.
+    pub(crate) fn comecar_saida(&self) -> bool {
+        self.nucleo
+            .saindo
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    /// Solta a marca do logout que não chegou a ser pedido.
+    pub(crate) fn soltar_saida(&self) {
+        self.nucleo.saindo.store(false, Ordering::Release);
+    }
+
+    pub(crate) fn encerrar(&self, motivo: Encerramento) {
         self.nucleo.fim.send_if_modified(|atual| {
             if atual.is_some() {
                 return false;

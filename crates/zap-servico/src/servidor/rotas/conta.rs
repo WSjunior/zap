@@ -34,6 +34,11 @@ pub(super) async fn estado(api: Arc<Api>, _pedido: Pedido) -> Saida {
     ))
 }
 
+/// `POST /api/desconectar`: logout no WhatsApp; a conta volta a esperar a conexão.
+pub(super) async fn desconectar(api: Arc<Api>, _pedido: Pedido) -> Saida {
+    Ok(ok_ou_falha(api.acoes.desconectar().await))
+}
+
 /// `GET /api/conversas/{jid}/contato`: recado e foto do contato.
 pub(super) async fn contato(api: Arc<Api>, pedido: Pedido) -> Saida {
     Ok(valor_ou_falha(

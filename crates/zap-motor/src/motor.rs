@@ -21,11 +21,11 @@ use whatsapp_rust::wacore::reporting_token::generate_message_secret;
 use whatsapp_rust::wacore::store::DevicePropsOverride;
 use whatsapp_rust::wacore::store::device::default_history_sync_config;
 use whatsapp_rust::{
-    AppStateResyncMode, AppStateResyncReport, ChatActivity, Client, EditRequest,
-    GroupCreateOptions, GroupDescription, GroupMetadata, GroupParticipantOptions, GroupSubject,
-    MediaReuploadRequest, MembershipApprovalMode, PollRef, PresencePolicy, PresenceStatus,
-    PreviousDescription, ProfilePictureRequest, ProfilePictureTarget, PushNameOutcome, SendError,
-    SendRequest, WAPatchName, schemas,
+    AppStateResyncMode, AppStateResyncReport, ChatActivity, Client, DeregistrationOutcome,
+    EditRequest, GroupCreateOptions, GroupDescription, GroupMetadata, GroupParticipantOptions,
+    GroupSubject, MediaReuploadRequest, MembershipApprovalMode, PollRef, PresencePolicy,
+    PresenceStatus, PreviousDescription, ProfilePictureRequest, ProfilePictureTarget,
+    PushNameOutcome, SendError, SendRequest, WAPatchName, schemas,
 };
 
 use zap_motor_contrato::{
@@ -299,6 +299,13 @@ impl Motor for MotorWhatsApp {
             .pair_with_code(opcoes)
             .await
             .map_err(erro_pareamento)
+    }
+
+    async fn sair(&self) -> Result<(), ErroMotor> {
+        if !self.conectado() {
+            return Err(ErroMotor::Desconectado);
+        }
+        resultado_logout(self.cliente.logout().await.deregistration)
     }
 
     async fn enviar(&self, mut pedido: PedidoEnvio) -> Result<ResultadoEnvio, ErroMotor> {
@@ -1205,6 +1212,21 @@ fn erro_pareamento(erro: PairError) -> ErroMotor {
     }
 }
 
+/// O resultado do logout já pedido. A queda da conexão no meio não vira [`ErroMotor::Desconectado`]:
+/// esse erro diz que nada foi pedido, e aqui o logout já encerrou o motor.
+fn resultado_logout(saida: DeregistrationOutcome) -> Result<(), ErroMotor> {
+    match saida {
+        DeregistrationOutcome::Confirmed => Ok(()),
+        DeregistrationOutcome::Failed { source } => match erro_iq(source) {
+            ErroMotor::Desconectado => Err(ErroMotor::Motor(
+                "a conexão caiu durante o logout".to_owned(),
+            )),
+            outro => Err(outro),
+        },
+        outro => Err(ErroMotor::Motor(format!("logout não pedido: {outro:?}"))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -1217,7 +1239,8 @@ mod tests {
     use whatsapp_rust::wacore::store::DeviceCommand;
     use whatsapp_rust::wacore::types::lid_pn::LearningSource;
     use whatsapp_rust::{
-        AppStateError, AppStateResyncReport, IqError, PresencePolicy, WAPatchName,
+        AppStateError, AppStateResyncReport, DeregistrationOutcome, IqError, PresencePolicy,
+        WAPatchName,
     };
 
     use zap_motor_contrato::{
@@ -1228,7 +1251,7 @@ mod tests {
 
     use super::{
         MotorWhatsApp, erro_app_state, erro_iq, erro_pareamento, opcoes_pareamento,
-        relatorio_do_motor,
+        relatorio_do_motor, resultado_logout,
     };
     use crate::esvaziador::tests::ReceptorGravado;
 
@@ -1540,6 +1563,25 @@ mod tests {
                 repetiveis: vec![ColecaoAppState::RegularBaixa],
                 puladas: vec![ColecaoAppState::CriticaDesbloqueioBaixa],
             }
+        );
+    }
+
+    /// O logout já pedido nunca volta como "nada foi pedido": a conexão que cai no meio é falha do
+    /// logout, e a sessão daqui não serve mais.
+    #[test]
+    fn logout_que_perde_a_conexao_no_meio_nao_vira_desconectado() {
+        assert_eq!(resultado_logout(DeregistrationOutcome::Confirmed), Ok(()));
+        assert!(matches!(
+            resultado_logout(DeregistrationOutcome::Failed {
+                source: IqError::NotConnected
+            }),
+            Err(ErroMotor::Motor(_))
+        ));
+        assert_eq!(
+            resultado_logout(DeregistrationOutcome::Failed {
+                source: IqError::Timeout
+            }),
+            Err(ErroMotor::PrazoEsgotado)
         );
     }
 

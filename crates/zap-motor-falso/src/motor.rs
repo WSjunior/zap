@@ -343,6 +343,14 @@ impl Motor for MotorFalso {
         })
     }
 
+    async fn sair(&self) -> Result<(), ErroMotor> {
+        if self.travado("sair") {
+            self.registrar("sair", String::new());
+            std::future::pending::<()>().await;
+        }
+        self.responder("sair", String::new(), || Ok(()))
+    }
+
     async fn enviar(&self, pedido: PedidoEnvio) -> Result<ResultadoEnvio, ErroMotor> {
         self.enviados
             .lock()

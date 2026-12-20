@@ -1,8 +1,12 @@
 //! Perfil e privacidade da conta.
 
+use std::time::Duration;
 use zap_api::{Perfil, Privacidade};
-use zap_motor_contrato::{CategoriaPrivacidade, ConfiguracaoPrivacidade, ErroMotor, InfoUsuario};
-use zap_servico::ErroAcao;
+
+use zap_motor_contrato::{
+    CategoriaPrivacidade, ConfiguracaoPrivacidade, ErroMotor, EventoMotor, InfoUsuario,
+};
+use zap_servico::{Encerramento, ErroAcao};
 
 use super::AmbienteAcoes;
 use crate::apoio::{TELEFONE_PROPRIO, jid};
@@ -180,4 +184,94 @@ async fn privacidade_com_nomes_da_interface() {
         6,
         "pedido inválido não vai ao WhatsApp"
     );
+}
+
+/// Teto das esperas: só estoura se o código travar.
+const TETO: Duration = Duration::from_secs(30);
+
+/// O `SessaoEncerrada` que o logout publica enquanto o pedido ainda corre é do logout pedido pela
+/// API, não do celular: a conta volta à conexão sem o aviso de desvinculada.
+#[tokio::test]
+async fn desconectar_encerra_como_logout_mesmo_com_o_aviso_do_motor_no_meio() {
+    let ambiente = AmbienteAcoes::novo();
+    ambiente.motor.travar("sair");
+    let acoes = ambiente.acoes.clone();
+    let pedido = tokio::spawn(async move { acoes.desconectar().await });
+    let motor = ambiente.motor.clone();
+    tokio::time::timeout(TETO, async move {
+        while !motor.chamadas().iter().any(|c| c.metodo == "sair") {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("o logout chegou ao motor");
+    let repetido = ambiente.acoes.desconectar().await;
+
+    ambiente
+        .gravador
+        .tratar(EventoMotor::SessaoEncerrada {
+            motivo: "401".to_owned(),
+        })
+        .await;
+
+    let motivo = tokio::time::timeout(TETO, ambiente.gravador.fim())
+        .await
+        .expect("a sessão encerrou");
+    assert!(
+        matches!(repetido, Err(ErroAcao::Conflito(_))),
+        "{repetido:?}"
+    );
+    pedido.abort();
+    assert!(pedido.await.expect_err("abortado").is_cancelled());
+    assert_eq!(motivo, Encerramento::Desconectada);
+}
+
+/// Sem conexão nada é pedido e a sessão continua: um desvínculo depois disso é do celular.
+#[tokio::test]
+async fn desconectar_sem_conexao_responde_conflito_e_mantem_a_sessao() {
+    let ambiente = AmbienteAcoes::novo();
+    ambiente
+        .motor
+        .programar("sair", Err::<(), _>(ErroMotor::Desconectado));
+
+    let resultado = ambiente.acoes.desconectar().await;
+
+    assert!(
+        matches!(resultado, Err(ErroAcao::Conflito(_))),
+        "{resultado:?}"
+    );
+    ambiente
+        .gravador
+        .tratar(EventoMotor::SessaoEncerrada {
+            motivo: "401".to_owned(),
+        })
+        .await;
+    let motivo = tokio::time::timeout(TETO, ambiente.gravador.fim())
+        .await
+        .expect("a sessão encerrou");
+    assert_eq!(motivo, Encerramento::Desvinculado);
+}
+
+/// O logout pedido e não confirmado pelo WhatsApp ainda encerra a sessão daqui, que o motor já
+/// derrubou; o erro sai como falha do WhatsApp.
+#[tokio::test]
+async fn desconectar_nao_confirmado_encerra_a_sessao_e_falha() {
+    let ambiente = AmbienteAcoes::novo();
+    ambiente.motor.programar(
+        "sair",
+        Err::<(), _>(ErroMotor::Motor(
+            "a conexão caiu durante o logout".to_owned(),
+        )),
+    );
+
+    let resultado = ambiente.acoes.desconectar().await;
+
+    assert!(
+        matches!(resultado, Err(ErroAcao::Motor(_))),
+        "{resultado:?}"
+    );
+    let motivo = tokio::time::timeout(TETO, ambiente.gravador.fim())
+        .await
+        .expect("a sessão encerrou");
+    assert_eq!(motivo, Encerramento::Desconectada);
 }
