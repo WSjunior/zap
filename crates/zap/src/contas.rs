@@ -268,8 +268,8 @@ fn agente(
         // O arquivo inválido também conta como marca: o serviço não sobe com ele.
         let marcada = !matches!(lida, Ok(None));
         desmarcar_conta(raiz, nome)?;
-        if marcada && !args.sem_servico {
-            reiniciar(raiz, nome, anterior.as_deref(), ctx)?;
+        if marcada {
+            trocar_papel(raiz, nome, anterior.as_deref(), args, ctx)?;
         }
         writeln!(ctx.saida, "conta {nome} desmarcada")?;
         return Ok(());
@@ -278,8 +278,8 @@ fn agente(
     let atual = lida.unwrap_or(None);
     let politica = args.politica(atual.as_ref())?;
     gravar_conta(raiz, nome, &politica)?;
-    if atual.is_none() && !args.sem_servico {
-        reiniciar(raiz, nome, anterior.as_deref(), ctx)?;
+    if atual.is_none() {
+        trocar_papel(raiz, nome, anterior.as_deref(), args, ctx)?;
     }
     mostrar(Some(&politica), ctx)
 }
@@ -299,6 +299,25 @@ fn mostrar(politica: Option<&Politica>, ctx: &mut Contexto<'_>) -> Result<(), Er
         p.grupos().join(",")
     )?;
     Ok(())
+}
+
+/// O serviço só vê o papel novo ao subir: reinicia o da conta ou, com `--sem-servico`, avisa que quem
+/// cuida do `zap serve` precisa reiniciá-lo.
+fn trocar_papel(
+    raiz: &Path,
+    nome: &str,
+    anterior: Option<&[u8]>,
+    args: &ArgsContas,
+    ctx: &mut Contexto<'_>,
+) -> Result<(), ErroCli> {
+    if args.sem_servico {
+        writeln!(
+            ctx.erro,
+            "reinicie o zap serve da conta {nome} para o papel novo valer"
+        )?;
+        return Ok(());
+    }
+    reiniciar(raiz, nome, anterior, ctx)
 }
 
 /// Reinicia o serviço da conta, que decide o papel ao subir, e espera ele atender de novo. Se o
@@ -604,6 +623,12 @@ mod tests {
             assert!(r.erro.contains("--sem-servico"), "{argumentos:?}: {r:?}");
         }
         assert!(a.chamadas.borrow().is_empty(), "{:?}", a.chamadas.borrow());
+
+        let r = a.rodar(&[
+            "contas", "agente", "loja", "--dono", DONO, "--data", data, "--sem-servico",
+        ]);
+        assert_eq!(r.codigo, 0, "{r:?}");
+        assert!(r.erro.contains("reinicie o zap serve"), "{r:?}");
 
         let r = a.rodar(&["contas", "remover", "loja", "--data", data, "--sem-servico"]);
         assert_eq!(r.codigo, 0, "{r:?}");
