@@ -46,8 +46,9 @@ impl EventHandler for Confirmacoes {
         let Event::ServerAck(ack) = &*evento else {
             return;
         };
-        // O recibo que esta conta manda leva o ID da mensagem recebida; só o ack de mensagem conta.
-        if ack.class.as_deref() != Some("message") {
+        // O recibo que esta conta manda leva o ID da mensagem recebida: o ack dele não conta. Sem
+        // classe, vale como o da mensagem.
+        if ack.class.as_deref().is_some_and(|classe| classe != "message") {
             return;
         }
         if let Some(aviso) = self.lista().remove(&ack.id) {
