@@ -215,6 +215,39 @@ async fn falha_que_nao_saiu_nao_conta_como_incerta_nem_repete() {
     assert!(ocorrencia.descricao.contains("oi"), "{ocorrencia:?}");
 }
 
+/// O nack do WhatsApp prova que a mensagem não saiu: a resposta fica como falha, com o código.
+#[tokio::test]
+async fn envio_recusado_pelo_whatsapp_fica_como_falha() {
+    let a = AmbienteAgente::novo();
+    a.autorizar(&["5511999999999"]);
+    a.base.motor.programar(
+        "enviar",
+        Err::<ResultadoEnvio, _>(ErroMotor::EnvioRecusado("463".to_owned())),
+    );
+
+    let r = a
+        .post(
+            "/agente/enviar",
+            r#"{"chave":"resposta-recusada","para":"5511999999999@s.whatsapp.net","texto":"oi"}"#,
+        )
+        .await;
+
+    assert_eq!(r.status, 502, "{r:?}");
+    assert_eq!(
+        r.texto(),
+        "{\"erro\":\"o WhatsApp recusou a mensagem: código 463\"}\n"
+    );
+    let estado = a.base.historico.estado_agente().expect("estado");
+    assert_eq!(estado.respostas_incertas, 0, "{estado:?}");
+    assert!(
+        estado
+            .ocorrencias
+            .iter()
+            .any(|o| o.identidade == "resposta-recusada" && o.erro.contains("463")),
+        "{estado:?}"
+    );
+}
+
 #[tokio::test]
 async fn ponte_lista_pendencias_e_revalida_autorizacao_ao_assumir() {
     let a = AmbienteAgente::novo();

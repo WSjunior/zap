@@ -55,6 +55,10 @@ pub enum ErroMotor {
         /// Texto do servidor, só para log.
         texto: String,
     },
+    /// O WhatsApp recusou a mensagem enviada (nack no `<ack>` do envio, como o 463 ou o 479): ela
+    /// não saiu.
+    #[error("o WhatsApp recusou a mensagem: código {0}")]
+    EnvioRecusado(String),
     /// Qualquer outra falha do motor, com a mensagem dele.
     #[error("falha do motor: {0}")]
     Motor(String),

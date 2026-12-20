@@ -11,6 +11,7 @@
 #![recursion_limit = "256"]
 
 mod chamadas;
+mod confirmacao;
 mod contas;
 mod envio;
 mod erro;
