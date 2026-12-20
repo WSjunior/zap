@@ -65,7 +65,7 @@ COMANDOS
                                    ligação em andamento acabar). --avisar: só mostra a
                                    notificação com o botão Atualizar; é o que o
                                    zap-atualizar.timer roda uma vez por dia.
-  zap version                      A versão instalada (também --version).
+  zap version                      A versão instalada e a da API (também --version).
   zap help                         Esta ajuda. Cada comando tem a sua: zap <comando> --help.
 
   Todos aceitam --data <pasta> (padrão: $XDG_DATA_HOME/zap, ou ~/.local/share/zap).
