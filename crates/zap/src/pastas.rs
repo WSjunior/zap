@@ -32,17 +32,27 @@ pub(crate) fn pasta_dados(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf 
 
 /// O arquivo da chave do histórico, uma só para todas as contas: `$XDG_CONFIG_HOME/zap/chave`, ou
 /// `~/.config/zap/chave`, com a mesma regra da pasta de dados (no Windows, `%APPDATA%\zap\chave`).
-pub(crate) fn caminho_chave(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
-    pasta_configuracao(ambiente).join("chave")
+/// Com `--data` (`data`), na própria pasta de dados.
+pub(crate) fn caminho_chave(
+    data: Option<&Path>,
+    ambiente: &dyn Fn(&str) -> Option<String>,
+) -> PathBuf {
+    pasta_configuracao(data, ambiente).join("chave")
 }
 
 /// O `config.toml` do usuário, ao lado da chave.
-pub(crate) fn caminho_configuracao(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
-    pasta_configuracao(ambiente).join(Configuracao::ARQUIVO)
+pub(crate) fn caminho_configuracao(
+    data: Option<&Path>,
+    ambiente: &dyn Fn(&str) -> Option<String>,
+) -> PathBuf {
+    pasta_configuracao(data, ambiente).join(Configuracao::ARQUIVO)
 }
 
-fn pasta_configuracao(ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
-    pasta_xdg(ambiente, "XDG_CONFIG_HOME", "APPDATA", &[".config"])
+fn pasta_configuracao(data: Option<&Path>, ambiente: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+    data.map_or_else(
+        || pasta_xdg(ambiente, "XDG_CONFIG_HOME", "APPDATA", &[".config"]),
+        Path::to_path_buf,
+    )
 }
 
 /// Os arquivos da `conta` (a `pessoal` na raiz, as outras em `contas/<nome>`).
@@ -108,7 +118,7 @@ mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
 
-    use super::{caminho_chave, caminhos_conta, pasta_dados};
+    use super::{caminho_chave, caminho_configuracao, caminhos_conta, pasta_dados};
 
     fn ambiente(pares: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let mapa: HashMap<String, String> = pares
@@ -146,10 +156,25 @@ mod tests {
     fn chave_fica_na_pasta_de_configuracao_xdg() {
         let com_xdg = ambiente(&[("XDG_CONFIG_HOME", "/conf"), ("HOME", "/casa")]);
         let sem_xdg = ambiente(&[("XDG_CONFIG_HOME", "conf"), ("HOME", "/casa")]);
-        assert_eq!(caminho_chave(&com_xdg), PathBuf::from("/conf/zap/chave"));
+        assert_eq!(caminho_chave(None, &com_xdg), PathBuf::from("/conf/zap/chave"));
         assert_eq!(
-            caminho_chave(&sem_xdg),
+            caminho_chave(None, &sem_xdg),
             PathBuf::from("/casa/.config/zap/chave")
+        );
+    }
+
+    /// Uma instalação à parte (a do Hangar) não usa a chave nem o `config.toml` da pessoa.
+    #[test]
+    fn chave_e_configuracao_seguem_a_pasta_de_dados_informada() {
+        let ambiente = ambiente(&[("XDG_CONFIG_HOME", "/conf"), ("HOME", "/casa")]);
+        let data = PathBuf::from("/outra/zap");
+        assert_eq!(
+            caminho_chave(Some(&data), &ambiente),
+            PathBuf::from("/outra/zap/chave")
+        );
+        assert_eq!(
+            caminho_configuracao(Some(&data), &ambiente),
+            PathBuf::from("/outra/zap/config.toml")
         );
     }
 

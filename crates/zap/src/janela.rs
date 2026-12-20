@@ -53,7 +53,8 @@ struct ArgsAbrir {
 /// Falha ao gravar o ícone das notificações, ao ler a chave ou ao pôr o ícone na bandeja.
 pub(crate) fn tray(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), ErroCli> {
     let args: ArgsTray = analisar("tray", argumentos, ErroDeFlag::Sair, ctx)?;
-    let config = Configuracao::ler(&caminho_configuracao(ctx.ambiente))?;
+    let config = Configuracao::ler(&caminho_configuracao(args.data.as_deref(), ctx.ambiente))?;
+    let chave_em = caminho_chave(args.data.as_deref(), ctx.ambiente);
     let conta = caminhos(pasta_de(args.data, ctx));
     // No Windows não há systemd para impedir a segunda bandeja: a trava faz isso.
     #[cfg(windows)]
@@ -64,7 +65,7 @@ pub(crate) fn tray(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), 
     // O servidor de notificações precisa de um arquivo para o ícone.
     let icone = conta.pasta.join("icone.png");
     fs::write(&icone, ICONE_BASE)?;
-    let chave = Chave::carregar_ou_criar(&caminho_chave(ctx.ambiente), &conta.historico)?;
+    let chave = Chave::carregar_ou_criar(&chave_em, &conta.historico)?;
     zap_tray::rodar(Opcoes {
         socket: conta.socket,
         historico: conta.historico,

@@ -21,6 +21,8 @@ COMANDOS
   zap contas adicionar [nome]      Cria outra conta e liga o serviço dela (zap@<nome>); o
                                    QR code aparece em zap abrir --conta <nome>.
                                    --agente --dono <número>: já nasce como conta de agente.
+                                   --sem-servico: não liga o serviço (outro programa cuida do
+                                   zap serve); com --data, também no remover e no agente.
   zap contas agente <nome>         Mostra ou muda a conta de agente: --dono <número> (recebe os
                                    avisos e as aprovações), --autorizados <n,n> e --grupos <g,g>
                                    (quem mais pode pedir ao agente; vazio limpa), --desmarcar.
@@ -71,6 +73,7 @@ COMANDOS
   Todos aceitam --data <pasta> (padrão: $XDG_DATA_HOME/zap, ou ~/.local/share/zap).
   A API de cada conta fica só no socket zap.sock da pasta dela. O histórico é cifrado com a
   chave em $XDG_CONFIG_HOME/zap/chave (ou ~/.config/zap/chave), a mesma de todas as contas.
+  Com --data, a chave e o config.toml ficam na própria pasta informada.
 
 API LOCAL (para programas e agentes)
   Cada conta atende HTTP no socket zap.sock da pasta dela, que só o seu usuário abre:

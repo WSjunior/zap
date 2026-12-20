@@ -40,8 +40,9 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
     let [consulta] = args.consulta.as_slice() else {
         return Err(ErroCli::Mensagem(r#"uso: zap sql "SELECT ...""#.to_owned()));
     };
+    let chave = caminho_chave(args.data.as_deref(), ctx.ambiente);
     let caminhos = caminhos_conta(&pasta_de(args.data, ctx), &args.conta)?;
-    let historico = abrir_leitura(&caminhos.historico, &caminho_chave(ctx.ambiente))?;
+    let historico = abrir_leitura(&caminhos.historico, &chave)?;
     // Limite negativo não imprime linha nenhuma.
     let limite = usize::try_from(args.limite).unwrap_or(0);
     let resultado = historico.consultar(consulta, limite)?;

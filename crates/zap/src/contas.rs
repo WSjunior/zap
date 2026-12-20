@@ -3,7 +3,7 @@
 //! os autorizados e os grupos autorizados.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::Parser;
@@ -15,13 +15,14 @@ use zap_sock::{
     arquivo_da_conta, desmarcar_conta, gravar_conta, ler_conta, listar_contas, restaurar_conta,
 };
 
-use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar};
-use crate::pastas::{caminhos_conta, garantir_pasta, pasta_dados};
+use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar, pasta_de};
+use crate::pastas::{caminhos_conta, garantir_pasta};
 
 /// O uso do comando.
 const USO: &str = "uso: zap contas [listar | adicionar [nome] [--agente --dono <número>] | \
                    remover <nome> [--forcar] | agente <nome> [--dono <número>] \
-                   [--autorizados <n,n>] [--grupos <g,g>] [--desmarcar]]";
+                   [--autorizados <n,n>] [--grupos <g,g>] [--desmarcar]] [--data <pasta>] \
+                   [--sem-servico]";
 
 /// Quanto o serviço da conta nova pode levar para atender no socket.
 const ESPERA_SERVICO: Duration = Duration::from_secs(20);
@@ -52,6 +53,12 @@ struct ArgsContas {
     /// Tira a marca de conta de agente.
     #[arg(long)]
     desmarcar: bool,
+    /// A pasta de dados; sem ela, a padrão.
+    #[arg(long)]
+    data: Option<PathBuf>,
+    /// Não liga, desliga nem reinicia o serviço da conta: quem cuida do processo é outro programa.
+    #[arg(long)]
+    sem_servico: bool,
 }
 
 impl ArgsContas {
@@ -100,8 +107,13 @@ fn sem_vazios(lista: &[String]) -> Vec<String> {
 /// serviço que não respondeu.
 pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), ErroCli> {
     let args: ArgsContas = analisar("contas", argumentos, ErroDeFlag::Sair, ctx)?;
-    // As units usam a pasta padrão: aqui não há `--data`.
-    let raiz = pasta_dados(ctx.ambiente);
+    // As units usam a pasta padrão: noutra, mexer nelas atingiria a conta de mesmo nome dela.
+    if args.data.is_some() && !args.sem_servico && args.acao != "listar" {
+        return Err(ErroCli::Mensagem(
+            "--data só vale com --sem-servico: o serviço das contas usa a pasta padrão".to_owned(),
+        ));
+    }
+    let raiz = pasta_de(args.data.clone(), ctx);
     match (args.acao.as_str(), args.nome.clone()) {
         ("listar", None) => listar(&raiz, ctx),
         ("adicionar", _) if !args.agente && args.muda_politica() => Err(ErroCli::Mensagem(
@@ -113,9 +125,9 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
             } else {
                 None
             };
-            adicionar(&raiz, nome, politica.as_ref(), ctx)
+            adicionar(&raiz, nome, politica.as_ref(), args.sem_servico, ctx)
         }
-        ("remover", Some(nome)) => remover(&raiz, &nome, args.forcar, ctx),
+        ("remover", Some(nome)) => remover(&raiz, &nome, &args, ctx),
         ("agente", Some(nome)) => agente(&raiz, &nome, &args, ctx),
         _ => Err(ErroCli::Mensagem(USO.to_owned())),
     }
@@ -151,11 +163,13 @@ fn situacao(estado: &EstadoConexao) -> &'static str {
 }
 
 /// Cria a pasta (com a marca de agente, quando há `politica`), liga o serviço e espera ele
-/// atender; a saída é o nome da conta. Sem serviço, a conta não fica criada.
+/// atender; a saída é o nome da conta. Sem serviço, a conta não fica criada. Com `sem_servico`,
+/// só cria a pasta e a marca.
 fn adicionar(
     raiz: &Path,
     nome: Option<String>,
     politica: Option<&Politica>,
+    sem_servico: bool,
     ctx: &mut Contexto<'_>,
 ) -> Result<(), ErroCli> {
     let existentes = listar_contas(raiz)?;
@@ -172,6 +186,10 @@ fn adicionar(
         let _ = fs::remove_dir(&caminhos.pasta);
         return Err(erro.into());
     }
+    if sem_servico {
+        writeln!(ctx.saida, "{nome}")?;
+        return Ok(());
+    }
     let unidade = unidade(&nome);
     if let Err(erro) = (ctx.systemctl)(&["enable", "--now", &unidade]) {
         // A pasta acabou de ser criada: só sai se ainda estiver vazia (a marca sai antes).
@@ -186,16 +204,16 @@ fn adicionar(
     Ok(())
 }
 
-/// Desliga o serviço e apaga os dados da conta. Sem `forcar`, só a conta que não está no
-/// WhatsApp: a conectada perderia o histórico guardado aqui.
-fn remover(raiz: &Path, nome: &str, forcar: bool, ctx: &mut Contexto<'_>) -> Result<(), ErroCli> {
+/// Desliga o serviço (fora com `--sem-servico`) e apaga os dados da conta. Sem `--forcar`, só a
+/// conta que não está no WhatsApp: a conectada perderia o histórico guardado aqui.
+fn remover(raiz: &Path, nome: &str, args: &ArgsContas, ctx: &mut Contexto<'_>) -> Result<(), ErroCli> {
     if nome == PESSOAL || !nome_valido(nome) || !listar_contas(raiz)?.iter().any(|c| c == nome) {
         return Err(ErroCli::Mensagem(format!(
             "não há uma conta {nome} que possa ser removida"
         )));
     }
     let caminhos = caminhos_conta(raiz, nome)?;
-    if !forcar {
+    if !args.forcar {
         let estado = ctx.socket.estado(&caminhos.socket, Duration::ZERO)?;
         if estado.pareamento.is_none() {
             return Err(ErroCli::Mensagem(format!(
@@ -204,12 +222,14 @@ fn remover(raiz: &Path, nome: &str, forcar: bool, ctx: &mut Contexto<'_>) -> Res
             )));
         }
     }
-    let unidade = unidade(nome);
-    (ctx.systemctl)(&["disable", "--now", &unidade]).map_err(|erro| {
-        ErroCli::Mensagem(format!(
-            "não foi possível desligar o serviço {unidade}: {erro}"
-        ))
-    })?;
+    if !args.sem_servico {
+        let unidade = unidade(nome);
+        (ctx.systemctl)(&["disable", "--now", &unidade]).map_err(|erro| {
+            ErroCli::Mensagem(format!(
+                "não foi possível desligar o serviço {unidade}: {erro}"
+            ))
+        })?;
+    }
     fs::remove_dir_all(&caminhos.pasta)?;
     writeln!(ctx.saida, "conta {nome} removida")?;
     Ok(())
@@ -248,7 +268,7 @@ fn agente(
         // O arquivo inválido também conta como marca: o serviço não sobe com ele.
         let marcada = !matches!(lida, Ok(None));
         desmarcar_conta(raiz, nome)?;
-        if marcada {
+        if marcada && !args.sem_servico {
             reiniciar(raiz, nome, anterior.as_deref(), ctx)?;
         }
         writeln!(ctx.saida, "conta {nome} desmarcada")?;
@@ -258,7 +278,7 @@ fn agente(
     let atual = lida.unwrap_or(None);
     let politica = args.politica(atual.as_ref())?;
     gravar_conta(raiz, nome, &politica)?;
-    if atual.is_none() {
+    if atual.is_none() && !args.sem_servico {
         reiniciar(raiz, nome, anterior.as_deref(), ctx)?;
     }
     mostrar(Some(&politica), ctx)
@@ -542,6 +562,53 @@ mod tests {
         let r = a.rodar(&["contas", "adicionar", "bot", "--agente", "--dono", DONO]);
         assert_eq!(r.codigo, 1, "{r:?}");
         assert!(!a.conta("bot").exists(), "a conta ficou criada");
+    }
+
+    /// A conta de agente que o Hangar supervisiona: pasta própria, sem unit do systemd.
+    #[test]
+    fn adicionar_com_data_e_sem_servico_cria_a_conta_de_agente_sem_unidade() {
+        let a = Ambiente::novo(sem_sessao());
+        let outra = tempfile::tempdir().expect("pasta");
+        let data = outra.path().to_str().expect("UTF-8");
+
+        let r = a.rodar(&[
+            "contas", "adicionar", "bot", "--agente", "--dono", DONO, "--sem-servico", "--data",
+            data,
+        ]);
+
+        assert_eq!((r.codigo, r.saida.as_str()), (0, "bot\n"), "{r:?}");
+        assert!(a.chamadas.borrow().is_empty(), "{:?}", a.chamadas.borrow());
+        let conta = fs::read_to_string(outra.path().join("contas/bot/conta.toml")).expect("marca");
+        assert!(conta.contains("tipo = \"agente\""), "{conta}");
+        assert!(!a.conta("bot").exists(), "a conta foi para a pasta padrão");
+        let lista = a.rodar(&["contas", "--data", data]);
+        assert!(lista.saida.contains("bot\t"), "{lista:?}");
+    }
+
+    /// As units usam a pasta padrão: com outra pasta, mexer nelas atingiria a conta de mesmo nome
+    /// da instalação da pessoa.
+    #[test]
+    fn data_sem_sem_servico_nao_chega_ao_systemd() {
+        let a = Ambiente::novo(sem_sessao());
+        let outra = tempfile::tempdir().expect("pasta");
+        fs::create_dir_all(outra.path().join("contas/loja")).expect("pasta");
+        let data = outra.path().to_str().expect("UTF-8");
+
+        for argumentos in [
+            &["contas", "adicionar", "bot", "--data", data][..],
+            &["contas", "remover", "loja", "--data", data],
+            &["contas", "agente", "loja", "--dono", DONO, "--data", data],
+        ] {
+            let r = a.rodar(argumentos);
+            assert_eq!(r.codigo, 1, "{argumentos:?}: {r:?}");
+            assert!(r.erro.contains("--sem-servico"), "{argumentos:?}: {r:?}");
+        }
+        assert!(a.chamadas.borrow().is_empty(), "{:?}", a.chamadas.borrow());
+
+        let r = a.rodar(&["contas", "remover", "loja", "--data", data, "--sem-servico"]);
+        assert_eq!(r.codigo, 0, "{r:?}");
+        assert!(!outra.path().join("contas/loja").exists());
+        assert!(a.chamadas.borrow().is_empty(), "{:?}", a.chamadas.borrow());
     }
 
     #[test]

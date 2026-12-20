@@ -130,10 +130,10 @@ fn e_agente(nome: &str, lida: LeituraConta) -> bool {
 pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), ErroCli> {
     let args: ArgsServe = analisar("serve", argumentos, ErroDeFlag::Sair, ctx)?;
     let opcoes = Opcoes {
+        chave: caminho_chave(args.data.as_deref(), ctx.ambiente),
+        config: caminho_configuracao(args.data.as_deref(), ctx.ambiente),
         raiz: pasta_de(args.data, ctx),
         conta: args.conta,
-        chave: caminho_chave(ctx.ambiente),
-        config: caminho_configuracao(ctx.ambiente),
     };
     // A conta removida enquanto o vigia a subia: a pasta não volta vazia.
     #[cfg(windows)]

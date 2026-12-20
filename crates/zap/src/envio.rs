@@ -99,6 +99,7 @@ pub(crate) fn send(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), 
     if args.to.is_empty() {
         return Err(ErroCli::Mensagem("informe --to".to_owned()));
     }
+    let chave = caminho_chave(args.data.as_deref(), ctx.ambiente);
     let raiz = pasta_de(args.data, ctx);
     let caminhos = caminhos_conta(&raiz, &args.conta)?;
     if !e_principal(&args.conta) && zap_sock::ler_conta(&raiz, &args.conta)?.is_some() {
@@ -120,7 +121,7 @@ pub(crate) fn send(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), 
     }
     let texto = ler_texto(ctx.entrada)?;
     let conhecidos =
-        abrir_leitura(&caminhos.historico, &caminho_chave(ctx.ambiente))?.candidatos()?;
+        abrir_leitura(&caminhos.historico, &chave)?.candidatos()?;
     let alvo = destino::resolver(&args.to, &conhecidos)?;
     let pedido = PedidoEnvio {
         para: alvo.jid.clone(),

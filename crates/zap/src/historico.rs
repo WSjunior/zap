@@ -75,7 +75,7 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
         return Err(recusa("--detalhe pede o --id"));
     }
     let caminhos = caminhos_conta(&pasta_de(args.data.clone(), ctx), &args.conta)?;
-    let banco = abrir_leitura(&caminhos.historico, &caminho_chave(ctx.ambiente))?;
+    let banco = abrir_leitura(&caminhos.historico, &caminho_chave(args.data.as_deref(), ctx.ambiente))?;
     let json = if args.conversa.is_empty() {
         let busca = args.q.to_lowercase();
         let mut conversas = banco.listar_conversas(false)?;

@@ -53,8 +53,8 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
     if args.phone.is_empty() {
         return Err(ErroCli::Mensagem("informe --phone".to_owned()));
     }
+    let chave = caminho_chave(args.data.as_deref(), ctx.ambiente);
     let raiz = pasta_de(args.data, ctx);
-    let chave = caminho_chave(ctx.ambiente);
     executar_no_runtime(async {
         let parada = sinal_de_parada()?;
         let pedido = Pedido {
