@@ -281,7 +281,7 @@ mod tests {
                 (r.codigo, r.saida, r.erro.as_str()),
                 (
                     0,
-                    format!("zap {} (api 1)\n", env!("CARGO_PKG_VERSION")),
+                    format!("zap {} (api 2)\n", env!("CARGO_PKG_VERSION")),
                     ""
                 ),
                 "{pedido}"

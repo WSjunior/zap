@@ -176,8 +176,8 @@ async fn resposta_incerta_permanece_identificavel_no_painel() {
     );
 }
 
-/// A recusa que com certeza não deixou a mensagem sair fica como falha, não como incerta; o
-/// status continua 502 e a mesma chave não envia de novo.
+/// A recusa que com certeza não deixou a mensagem sair fica como falha, não como incerta; responde
+/// 400, como o `/enviar`, e a mesma chave não envia de novo.
 #[tokio::test]
 async fn falha_que_nao_saiu_nao_conta_como_incerta_nem_repete() {
     let a = AmbienteAgente::novo();
@@ -191,7 +191,7 @@ async fn falha_que_nao_saiu_nao_conta_como_incerta_nem_repete() {
     let primeira = a.post("/agente/enviar", corpo).await;
     let segunda = a.post("/agente/enviar", corpo).await;
 
-    assert_eq!(primeira.status, 502, "{primeira:?}");
+    assert_eq!(primeira.status, 400, "{primeira:?}");
     assert_eq!(
         primeira.texto(),
         "{\"erro\":\"este número não tem WhatsApp\"}\n"
@@ -232,7 +232,7 @@ async fn envio_recusado_pelo_whatsapp_fica_como_falha() {
         )
         .await;
 
-    assert_eq!(r.status, 502, "{r:?}");
+    assert_eq!(r.status, 400, "{r:?}");
     assert_eq!(
         r.texto(),
         "{\"erro\":\"o WhatsApp recusou a mensagem: código 463\"}\n"

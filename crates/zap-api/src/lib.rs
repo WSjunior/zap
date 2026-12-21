@@ -17,7 +17,7 @@
 
 /// Versão do que os programas de fora usam do zap (esta API, a linha de comando e o pacote do
 /// release); sobe quando muda de um jeito que eles precisam conferir. Sai no `zap --version`.
-pub const VERSAO_API: u32 = 1;
+pub const VERSAO_API: u32 = 2;
 
 mod acoes;
 mod agenda;
