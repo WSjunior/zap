@@ -248,6 +248,30 @@ async fn envio_recusado_pelo_whatsapp_fica_como_falha() {
     );
 }
 
+/// Sem conexão nada é pedido ao WhatsApp: o status diz que não saiu (503, não o 502 de quando pode
+/// ter saído) e a resposta fica como falha.
+#[tokio::test]
+async fn envio_sem_conexao_nao_responde_como_se_pudesse_ter_saido() {
+    let a = AmbienteAgente::novo();
+    a.autorizar(&["5511999999999"]);
+    for _ in 0..4 {
+        a.base.motor.programar("conectado", false);
+    }
+    a.base.motor.programar("esperar_conexao", false);
+
+    let r = a
+        .post(
+            "/agente/enviar",
+            r#"{"chave":"sem-conexao","para":"5511999999999@s.whatsapp.net","texto":"oi"}"#,
+        )
+        .await;
+
+    assert_eq!(r.status, 503, "{r:?}");
+    assert_eq!(a.envios(), 0);
+    let estado = a.base.historico.estado_agente().expect("estado");
+    assert_eq!(estado.respostas_incertas, 0, "{estado:?}");
+}
+
 #[tokio::test]
 async fn ponte_lista_pendencias_e_revalida_autorizacao_ao_assumir() {
     let a = AmbienteAgente::novo();

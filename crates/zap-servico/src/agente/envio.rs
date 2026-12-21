@@ -13,6 +13,7 @@ use super::{Agente, Escopo, Saida, falhar, ler, responder};
 use crate::acoes::ErroAcao;
 use crate::envio_unico::{self, MAXIMO_CHAVE};
 use crate::erro::ErroServico;
+use crate::servidor::erros::status_da_acao;
 use crate::servidor::pedido::Pedido;
 use crate::tarefa::aguardar;
 
@@ -223,14 +224,14 @@ async fn enviar_e_registrar(
     }
 }
 
-/// A falha do envio, que vai para o log: 400 na recusa do motor ou do WhatsApp
-/// ([`ErroAcao::Recusado`]), como no `/enviar`; as outras falhas seguem em 502.
+/// A falha do envio, que vai para o log, com o status do `/enviar`: 502 só quando a mensagem pode ter
+/// saído; o 4xx e o 503 dizem que não saiu.
 fn falha_do_envio(erro: &ErroAcao) -> Response {
     log::warn!("envio do agente falhou: {erro}");
-    let status = if matches!(erro, ErroAcao::Recusado(_)) {
-        StatusCode::BAD_REQUEST
-    } else {
-        StatusCode::BAD_GATEWAY
+    let status = match status_da_acao(erro) {
+        _ if erro.pode_ter_saido() => StatusCode::BAD_GATEWAY,
+        StatusCode::BAD_GATEWAY => StatusCode::SERVICE_UNAVAILABLE,
+        status => status,
     };
     falhar(status, erro.to_string())
 }
