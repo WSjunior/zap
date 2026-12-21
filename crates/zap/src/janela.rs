@@ -12,7 +12,7 @@ use zap_servico::Configuracao;
 use zap_tray::{ICONE_BASE, Opcoes};
 
 use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar, bool_go, pasta_de};
-use crate::pastas::{caminho_chave, caminho_configuracao, caminhos, caminhos_conta};
+use crate::pastas::{caminhos, caminhos_conta, pastas};
 
 /// O nome do cliente nativo (`crates/zap-cliente/`).
 const BINARIO_CLIENTE: &str = "zap-cliente";
@@ -53,8 +53,9 @@ struct ArgsAbrir {
 /// Falha ao gravar o ícone das notificações, ao ler a chave ou ao pôr o ícone na bandeja.
 pub(crate) fn tray(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), ErroCli> {
     let args: ArgsTray = analisar("tray", argumentos, ErroDeFlag::Sair, ctx)?;
-    let config = Configuracao::ler(&caminho_configuracao(ctx.ambiente))?;
-    let conta = caminhos(pasta_de(args.data, ctx));
+    let pastas = pastas(args.data, ctx.ambiente);
+    let config = Configuracao::ler(&pastas.config)?;
+    let conta = caminhos(pastas.raiz);
     // No Windows não há systemd para impedir a segunda bandeja: a trava faz isso.
     #[cfg(windows)]
     let Some(_trava) = crate::servicos::travar_bandeja(&conta.pasta)? else {
@@ -64,7 +65,7 @@ pub(crate) fn tray(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), 
     // O servidor de notificações precisa de um arquivo para o ícone.
     let icone = conta.pasta.join("icone.png");
     fs::write(&icone, ICONE_BASE)?;
-    let chave = Chave::carregar_ou_criar(&caminho_chave(ctx.ambiente), &conta.historico)?;
+    let chave = Chave::carregar_ou_criar(&pastas.chave, &conta.historico)?;
     zap_tray::rodar(Opcoes {
         socket: conta.socket,
         historico: conta.historico,

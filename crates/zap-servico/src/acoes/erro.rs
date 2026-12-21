@@ -44,7 +44,7 @@ pub enum ErroAcao {
     #[error("sem conexão com o WhatsApp após esperar {0:?}")]
     SemConexao(Duration),
     /// O motor recusou o pedido antes de enviar (referência inválida, número sem WhatsApp,
-    /// convite inválido ou revogado, foto escondida).
+    /// convite inválido ou revogado, foto escondida), ou o WhatsApp recusou a mensagem no `<ack>`.
     #[error(transparent)]
     Recusado(ErroMotor),
     /// Falha do motor ou do servidor do WhatsApp; num envio, a mensagem pode ter saído.
@@ -91,6 +91,7 @@ impl From<ErroMotor> for ErroAcao {
             ErroMotor::ReferenciaInvalida(_)
             | ErroMotor::PedidoInvalido(_)
             | ErroMotor::NumeroSemWhatsApp
+            | ErroMotor::EnvioRecusado(_)
             | ErroMotor::ConviteInvalido
             | ErroMotor::ConviteRevogado
             | ErroMotor::FotoNaoDefinida

@@ -191,6 +191,7 @@ pub(crate) fn contato_digitado(termo: &str) -> Option<zap_api::Contato> {
         jid: format!("{n}@s.whatsapp.net"),
         nome: n.clone(),
         numero: n,
+        ..Default::default()
     })
 }
 

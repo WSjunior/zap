@@ -15,6 +15,10 @@
 //! [`Contato`] (`GET /contatos` do socket) escreve `jid`, `nome` e `numero` em minúsculas e lê
 //! também as chaves `JID`, `Nome` e `Numero`.
 
+/// Versão do que os programas de fora usam do zap (esta API, a linha de comando e o pacote do
+/// release); sobe quando muda de um jeito que eles precisam conferir. Sai no `zap --version`.
+pub const VERSAO_API: u32 = 2;
+
 mod acoes;
 mod agenda;
 mod agente;

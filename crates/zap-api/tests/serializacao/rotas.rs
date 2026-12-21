@@ -114,7 +114,8 @@ ida_e_volta!(erro_destino_do_agente: Erro = "agente-erro-destino.json");
 ida_e_volta!(erro_pedido_invalido_do_agente: Erro = "agente-erro-pedido-invalido.json");
 
 /// Correção de contrato 1: a fixture do `GET /contatos` traz `JID`, `Nome` e `Numero` em
-/// maiúsculas; o tipo lê essa forma e escreve em minúsculas.
+/// maiúsculas; o tipo lê essa forma e escreve em minúsculas. O grupo de tamanho conhecido traz os
+/// `participantes`, e os outros itens saem sem o campo.
 #[test]
 fn contatos_do_socket_go_saem_em_minusculas() {
     let volta = apoio::volta_de::<ListaContatos>(
@@ -128,7 +129,8 @@ fn contatos_do_socket_go_saem_em_minusculas() {
             {"jid": "120363000000000011@g.us", "nome": "Avisos da Comunidade", "numero": ""},
             {"jid": "5511999990011@s.whatsapp.net", "nome": "Ana Fictícia", "numero": "5511999990011"},
             {"jid": "5511999990013@s.whatsapp.net", "nome": "Carla Teste", "numero": "5511999990013"},
-            {"jid": "120363000000000010@g.us", "nome": "Comunidade Fictícia", "numero": ""}
+            {"jid": "120363000000000010@g.us", "nome": "Comunidade Fictícia", "numero": ""},
+            {"jid": "120363000000000013@g.us", "nome": "Grupo de Corrida Fictício", "numero": "", "participantes": 7}
         ]
     });
     assert_eq!(volta, esperado);

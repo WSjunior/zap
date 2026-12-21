@@ -89,6 +89,7 @@ impl Gravador {
                     jid: remetente.to_string(),
                     numero: self.numero(&remetente, origem.remetente_alt.as_ref()).await,
                     nome: recebida.info.push_name.clone(),
+                    ..Default::default()
                 });
             }
             let jid_conversa = conversa.to_string();

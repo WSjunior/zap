@@ -187,6 +187,7 @@ async fn rota_foco_e_contatos() {
                 jid: MARCOS.to_owned(),
                 nome: "ana".to_owned(),
                 numero: "556299990000".to_owned(),
+                ..Default::default()
             },
             true,
         )
@@ -315,6 +316,7 @@ async fn rota_recibos_status_e_canais() {
                 jid: "1@lid".to_owned(),
                 nome: "Ana".to_owned(),
                 numero: String::new(),
+                ..Default::default()
             },
             true,
         )

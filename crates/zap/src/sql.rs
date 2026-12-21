@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
-use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar, bool_go, pasta_de};
+use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar, bool_go};
 use crate::leitura::abrir_leitura;
-use crate::pastas::{caminho_chave, caminhos_conta};
+use crate::pastas::{caminhos_conta, pastas};
 use crate::sql_formato::{formatar_tabela, formatar_tsv};
 
 /// `zap sql`: consulta o histórico em modo leitura; tabelas e exemplos no `zap help`.
@@ -40,8 +40,9 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
     let [consulta] = args.consulta.as_slice() else {
         return Err(ErroCli::Mensagem(r#"uso: zap sql "SELECT ...""#.to_owned()));
     };
-    let caminhos = caminhos_conta(&pasta_de(args.data, ctx), &args.conta)?;
-    let historico = abrir_leitura(&caminhos.historico, &caminho_chave(ctx.ambiente))?;
+    let pastas = pastas(args.data, ctx.ambiente);
+    let caminhos = caminhos_conta(&pastas.raiz, &args.conta)?;
+    let historico = abrir_leitura(&caminhos.historico, &pastas.chave)?;
     // Limite negativo não imprime linha nenhuma.
     let limite = usize::try_from(args.limite).unwrap_or(0);
     let resultado = historico.consultar(consulta, limite)?;
@@ -61,18 +62,16 @@ mod tests {
 
     struct Ambiente {
         raiz: tempfile::TempDir,
-        config: tempfile::TempDir,
     }
 
     impl Ambiente {
         fn novo() -> Self {
             let ambiente = Self {
                 raiz: tempfile::tempdir().expect("pasta"),
-                config: tempfile::tempdir().expect("config"),
             };
             historico_com(
                 &ambiente.raiz.path().join("historico.db"),
-                ambiente.config.path(),
+                ambiente.raiz.path(),
                 "a@g.us",
                 "m1",
                 "oi",
@@ -84,12 +83,7 @@ mod tests {
             let raiz = texto(self.raiz.path());
             let mut todos = vec!["sql", "--data", raiz];
             todos.extend_from_slice(argumentos);
-            rodar(
-                &todos,
-                "",
-                &[("XDG_CONFIG_HOME", texto(self.config.path()))],
-                &SocketFalso::default(),
-            )
+            rodar(&todos, "", &[], &SocketFalso::default())
         }
     }
 
@@ -137,7 +131,7 @@ mod tests {
             .join("contas")
             .join("agentes")
             .join("historico.db");
-        historico_com(&agentes, a.config.path(), "b@g.us", "m9", "dos agentes");
+        historico_com(&agentes, a.raiz.path(), "b@g.us", "m9", "dos agentes");
         let r = a.sql(&["--conta", "agentes", "SELECT id FROM mensagens"]);
         assert_eq!(r.saida, "id\nm9\n", "{r:?}");
         let r = a.sql(&["DELETE FROM mensagens"]);

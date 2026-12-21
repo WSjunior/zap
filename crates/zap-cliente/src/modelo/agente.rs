@@ -381,6 +381,7 @@ mod testes {
             descricao: String::new(),
             erro: "tempo esgotado".into(),
             em: 0,
+            estado: "falha".into(),
         };
         assert_eq!(titulo_ocorrencia(&o), "Conferir ocorrência: Pedido 7f3c9a");
         assert_eq!(

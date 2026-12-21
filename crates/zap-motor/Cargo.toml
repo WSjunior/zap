@@ -17,7 +17,7 @@ log.workspace = true
 rusqlite.workspace = true
 thiserror.workspace = true
 async-channel.workspace = true
-tokio = { workspace = true, features = ["fs", "macros", "rt", "sync"] }
+tokio = { workspace = true, features = ["fs", "macros", "rt", "sync", "time"] }
 # Agente HTTP do CDN com prazo sem progresso (ver `src/midia.rs`).
 ureq.workspace = true
 wacore-binary.workspace = true
@@ -30,7 +30,7 @@ zap-motor-contrato.workspace = true
 # Comprime o lote de histórico de teste, como o servidor manda (zlib).
 flate2.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "test-util", "time"] }
 
 [lints]
 workspace = true

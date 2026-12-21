@@ -636,6 +636,7 @@ async fn contato_da_agenda_sobrescreve_o_nome() {
                 jid: "123456@lid".to_owned(),
                 numero: String::new(),
                 nome: "Marcos".to_owned(),
+                ..Default::default()
             },
             false,
         )

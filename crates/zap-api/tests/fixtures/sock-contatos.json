@@ -29,6 +29,12 @@
       "JID": "120363000000000010@g.us",
       "Nome": "Comunidade Fictícia",
       "Numero": ""
+    },
+    {
+      "JID": "120363000000000013@g.us",
+      "Nome": "Grupo de Corrida Fictício",
+      "Numero": "",
+      "participantes": 7
     }
   ]
 }

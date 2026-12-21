@@ -291,6 +291,51 @@ fn buscar_contatos() {
     );
 }
 
+/// O grupo traz quantas pessoas tem, contando a conta; o contato e o grupo de tamanho que o zap
+/// ainda não sabe ficam sem o número.
+#[test]
+fn buscar_contatos_traz_os_participantes_do_grupo() {
+    let b = abrir_teste();
+    for (jid, nome, membros) in [
+        ("120363000000000101@g.us", "Família", 4),
+        ("120363000000000102@g.us", "Família antiga", 0),
+    ] {
+        b.db.salvar_grupo(&Grupo {
+            jid: jid.to_owned(),
+            nome: nome.to_owned(),
+            membros,
+            ..Grupo::default()
+        })
+        .expect("grupo");
+    }
+    b.db.salvar_contato(
+        &contato(
+            "556299990000@s.whatsapp.net",
+            "556299990000",
+            "Família Silva",
+        ),
+        true,
+    )
+    .expect("contato");
+
+    let mut achados: Vec<(String, i64)> =
+        b.db.buscar_contatos("familia", 10)
+            .expect("buscar")
+            .into_iter()
+            .map(|c| (c.nome, c.participantes))
+            .collect();
+    achados.sort();
+
+    assert_eq!(
+        achados,
+        [
+            ("Família".to_owned(), 5),
+            ("Família Silva".to_owned(), 0),
+            ("Família antiga".to_owned(), 0),
+        ]
+    );
+}
+
 #[test]
 fn mensagem_traz_midia() {
     let b = abrir_teste();

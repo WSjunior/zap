@@ -13,9 +13,9 @@ use zap_historico::Chave;
 use zap_motor_contrato::Motor;
 use zap_servico::{Gravador, Publicador, RelogioSistema, SemExtensao, Servico, travar_instancia};
 
-use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar, pasta_de};
+use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar};
 use crate::motor::{FabricaMotor, WhatsApp};
-use crate::pastas::{Caminhos, caminho_chave, caminhos_conta, garantir_pasta};
+use crate::pastas::{Caminhos, Pastas, caminhos_conta, garantir_pasta, pastas};
 use crate::ponte::{Pareamento, Ponte};
 use crate::servico::{executar_no_runtime, sinal_de_parada};
 
@@ -53,8 +53,7 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
     if args.phone.is_empty() {
         return Err(ErroCli::Mensagem("informe --phone".to_owned()));
     }
-    let raiz = pasta_de(args.data, ctx);
-    let chave = caminho_chave(ctx.ambiente);
+    let Pastas { raiz, chave, .. } = pastas(args.data, ctx.ambiente);
     executar_no_runtime(async {
         let parada = sinal_de_parada()?;
         let pedido = Pedido {

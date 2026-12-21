@@ -176,8 +176,8 @@ async fn resposta_incerta_permanece_identificavel_no_painel() {
     );
 }
 
-/// A recusa que com certeza não deixou a mensagem sair fica como falha, não como incerta; o
-/// status continua 502 e a mesma chave não envia de novo.
+/// A recusa que com certeza não deixou a mensagem sair fica como falha, não como incerta; responde
+/// 400, como o `/enviar`, e a mesma chave não envia de novo.
 #[tokio::test]
 async fn falha_que_nao_saiu_nao_conta_como_incerta_nem_repete() {
     let a = AmbienteAgente::novo();
@@ -191,7 +191,7 @@ async fn falha_que_nao_saiu_nao_conta_como_incerta_nem_repete() {
     let primeira = a.post("/agente/enviar", corpo).await;
     let segunda = a.post("/agente/enviar", corpo).await;
 
-    assert_eq!(primeira.status, 502, "{primeira:?}");
+    assert_eq!(primeira.status, 400, "{primeira:?}");
     assert_eq!(
         primeira.texto(),
         "{\"erro\":\"este número não tem WhatsApp\"}\n"
@@ -213,6 +213,63 @@ async fn falha_que_nao_saiu_nao_conta_como_incerta_nem_repete() {
     assert_eq!(ocorrencia.erro, "este número não tem WhatsApp");
     assert_eq!(ocorrencia.destino, CLIENTE);
     assert!(ocorrencia.descricao.contains("oi"), "{ocorrencia:?}");
+}
+
+/// O nack do WhatsApp prova que a mensagem não saiu: a resposta fica como falha, com o código.
+#[tokio::test]
+async fn envio_recusado_pelo_whatsapp_fica_como_falha() {
+    let a = AmbienteAgente::novo();
+    a.autorizar(&["5511999999999"]);
+    a.base.motor.programar(
+        "enviar",
+        Err::<ResultadoEnvio, _>(ErroMotor::EnvioRecusado("463".to_owned())),
+    );
+
+    let r = a
+        .post(
+            "/agente/enviar",
+            r#"{"chave":"resposta-recusada","para":"5511999999999@s.whatsapp.net","texto":"oi"}"#,
+        )
+        .await;
+
+    assert_eq!(r.status, 400, "{r:?}");
+    assert_eq!(
+        r.texto(),
+        "{\"erro\":\"o WhatsApp recusou a mensagem: código 463\"}\n"
+    );
+    let estado = a.base.historico.estado_agente().expect("estado");
+    assert_eq!(estado.respostas_incertas, 0, "{estado:?}");
+    assert!(
+        estado
+            .ocorrencias
+            .iter()
+            .any(|o| o.identidade == "resposta-recusada" && o.erro.contains("463")),
+        "{estado:?}"
+    );
+}
+
+/// Sem conexão nada é pedido ao WhatsApp: o status diz que não saiu (503, não o 502 de quando pode
+/// ter saído) e a resposta fica como falha.
+#[tokio::test]
+async fn envio_sem_conexao_nao_responde_como_se_pudesse_ter_saido() {
+    let a = AmbienteAgente::novo();
+    a.autorizar(&["5511999999999"]);
+    for _ in 0..4 {
+        a.base.motor.programar("conectado", false);
+    }
+    a.base.motor.programar("esperar_conexao", false);
+
+    let r = a
+        .post(
+            "/agente/enviar",
+            r#"{"chave":"sem-conexao","para":"5511999999999@s.whatsapp.net","texto":"oi"}"#,
+        )
+        .await;
+
+    assert_eq!(r.status, 503, "{r:?}");
+    assert_eq!(a.envios(), 0);
+    let estado = a.base.historico.estado_agente().expect("estado");
+    assert_eq!(estado.respostas_incertas, 0, "{estado:?}");
 }
 
 #[tokio::test]

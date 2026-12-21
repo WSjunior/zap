@@ -86,6 +86,7 @@ impl Gravador {
                 jid: jid.to_string(),
                 numero: self.numero(&jid, None).await,
                 nome: nome.nome.clone(),
+                ..Default::default()
             });
         }
         self.servico()

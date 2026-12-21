@@ -58,4 +58,6 @@ pub struct OcorrenciaAgente {
     pub descricao: String,
     pub erro: String,
     pub em: i64,
+    /// O estado gravado do item: `falha` ou `incerto`.
+    pub estado: String,
 }

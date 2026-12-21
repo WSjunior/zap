@@ -13,6 +13,7 @@ use super::{Agente, Escopo, Saida, falhar, ler, responder};
 use crate::acoes::ErroAcao;
 use crate::envio_unico::{self, MAXIMO_CHAVE};
 use crate::erro::ErroServico;
+use crate::servidor::erros::status_da_acao;
 use crate::servidor::pedido::Pedido;
 use crate::tarefa::aguardar;
 
@@ -223,10 +224,16 @@ async fn enviar_e_registrar(
     }
 }
 
-/// O 502 com o erro do envio; vai para o log.
+/// A falha do envio, que vai para o log, com o status do `/enviar`: 502 só quando a mensagem pode ter
+/// saído; o 4xx e o 503 dizem que não saiu.
 fn falha_do_envio(erro: &ErroAcao) -> Response {
     log::warn!("envio do agente falhou: {erro}");
-    falhar(StatusCode::BAD_GATEWAY, erro.to_string())
+    let status = match status_da_acao(erro) {
+        _ if erro.pode_ter_saido() => StatusCode::BAD_GATEWAY,
+        StatusCode::BAD_GATEWAY => StatusCode::SERVICE_UNAVAILABLE,
+        status => status,
+    };
+    falhar(status, erro.to_string())
 }
 
 /// O 403 do destino que o agente não pode responder.

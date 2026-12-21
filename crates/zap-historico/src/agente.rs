@@ -427,8 +427,8 @@ pub(crate) fn enfileirar_conversa_em(
 
 fn ocorrencias(conexao: &Connection) -> Result<Vec<OcorrenciaAgente>, ErroHistorico> {
     let mut comando = conexao.prepare(
-        "SELECT 'Pedido',CAST(e.seq AS TEXT),m.conversa,COALESCE(substr(m.texto,1,500),''),e.erro,m.em FROM agente_entradas e JOIN mensagens m ON m.seq=e.seq WHERE e.estado IN ('falha','incerto')
- UNION ALL SELECT 'Resposta',chave,destino,descricao,CASE WHEN erro='' THEN 'A tentativa não teve confirmação local; confira antes de repetir.' ELSE erro END,criada_em FROM agente_respostas WHERE estado IN ('incerto','falha') ORDER BY 6 DESC LIMIT 30",
+        "SELECT 'Pedido',CAST(e.seq AS TEXT),m.conversa,COALESCE(substr(m.texto,1,500),''),e.erro,m.em,e.estado FROM agente_entradas e JOIN mensagens m ON m.seq=e.seq WHERE e.estado IN ('falha','incerto')
+ UNION ALL SELECT 'Resposta',chave,destino,descricao,CASE WHEN erro='' THEN 'A tentativa não teve confirmação local; confira antes de repetir.' ELSE erro END,criada_em,estado FROM agente_respostas WHERE estado IN ('incerto','falha') ORDER BY 6 DESC LIMIT 30",
     )?;
     let ocorrencias = comando
         .query_map([], |l| {
@@ -439,6 +439,7 @@ fn ocorrencias(conexao: &Connection) -> Result<Vec<OcorrenciaAgente>, ErroHistor
                 descricao: l.get(3)?,
                 erro: l.get(4)?,
                 em: l.get(5)?,
+                estado: l.get(6)?,
             })
         })?
         .collect::<Result<_, _>>()?;

@@ -45,6 +45,7 @@ fn contato_may() -> Contato {
         jid: LIA_LID.to_owned(),
         numero: "551190000031".to_owned(),
         nome: "Lia".to_owned(),
+        ..Default::default()
     }
 }
 

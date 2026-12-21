@@ -30,13 +30,11 @@ use zap_servico::{
 use zap_sock::{Cliente, ErroSock, LeituraConta};
 
 use crate::audio::AudioDoSistema;
-use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar, pasta_de};
+use crate::cli::{Contexto, ErroCli, ErroDeFlag, analisar};
 use crate::conexao::{Abertura, Conectada, conectar};
 use crate::motor::{FabricaMotor, WhatsApp};
 use crate::pareamento::{MAXIMO_HISTORICO, SILENCIO_HISTORICO};
-use crate::pastas::{
-    Caminhos, caminho_chave, caminho_configuracao, caminhos_conta, garantir_pasta,
-};
+use crate::pastas::{Caminhos, caminhos_conta, garantir_pasta, pastas};
 use crate::ponte::Ponte;
 
 /// `zap serve`: conecta a conta, grava o histórico e atende a API local no socket da conta.
@@ -129,11 +127,12 @@ fn e_agente(nome: &str, lida: LeituraConta) -> bool {
 /// Os de [`servir`].
 pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), ErroCli> {
     let args: ArgsServe = analisar("serve", argumentos, ErroDeFlag::Sair, ctx)?;
+    let pastas = pastas(args.data, ctx.ambiente);
     let opcoes = Opcoes {
-        raiz: pasta_de(args.data, ctx),
+        raiz: pastas.raiz,
         conta: args.conta,
-        chave: caminho_chave(ctx.ambiente),
-        config: caminho_configuracao(ctx.ambiente),
+        chave: pastas.chave,
+        config: pastas.config,
     };
     // A conta removida enquanto o vigia a subia: a pasta não volta vazia.
     #[cfg(windows)]
@@ -258,18 +257,23 @@ pub(crate) async fn servir(
             }
             Err(erro) => Err(erro.into()),
         };
-        if !matches!(
-            resultado,
-            Err(ErroCli::Encerramento(Encerramento::Desvinculado))
-        ) {
-            break resultado;
+        // A sessão revogada (pelo celular ou pelo logout da API) sai, e a interface conecta outra.
+        match resultado {
+            Err(ErroCli::Encerramento(Encerramento::Desvinculado)) => {
+                log::warn!(
+                    "a conta foi desconectada pelo celular; conecte de novo pela janela do zap"
+                );
+                desconectada = true;
+            }
+            Err(ErroCli::Encerramento(Encerramento::Desconectada)) => {
+                log::info!("a conta foi desconectada pela API; conecte de novo pela janela do zap");
+                desconectada = false;
+            }
+            _ => break resultado,
         }
-        // O celular desconectou a conta: a sessão revogada sai, e a interface conecta outra.
-        log::warn!("a conta foi desconectada pelo celular; conecte de novo pela janela do zap");
         if let Err(erro) = esquecer_sessao(fabrica, &caminhos.pasta).await {
             break Err(erro);
         }
-        desconectada = true;
     };
     fabrica.desconectar().await;
     drop(trava);
@@ -846,6 +850,81 @@ mod tests {
         assert_eq!(codigo.expect("código").codigo, "ABCD-1234");
         assert!(conectada.recebendo, "o histórico da conta nova vai chegar");
         assert!(depois.pareamento.expect("conexão").desconectada);
+    }
+
+    /// O logout pela API tira o aparelho do número e a conta volta a esperar a conexão, com o
+    /// histórico e a chave no lugar; de novo, já sem sessão, o pedido responde 409.
+    #[tokio::test]
+    async fn desconectar_pela_api_volta_a_conta_para_a_conexao_e_mantem_o_historico() {
+        let a = Ambiente::novo();
+        let fabrica = FabricaFalsa::pareando(Ok("ABCD-1234".to_owned()));
+        let opcoes = a.opcoes("pessoal");
+        let cliente = Cliente::new(a.raiz.path().join("zap.sock"))
+            .com_prazo(TETO)
+            .com_espera(TETO);
+        let desconectar = |cliente: &Cliente| {
+            let cliente = cliente.clone();
+            bloqueando(move || {
+                cliente.postar::<_, serde_json::Value>("/api/desconectar", &serde_json::json!({}))
+            })
+        };
+        let (sinal, parada) = oneshot::channel::<()>();
+        let celular = async {
+            esperar_estado(&cliente, |_| true).await;
+            let codigo = bloqueando({
+                let cliente = cliente.clone();
+                move || {
+                    cliente.postar::<_, CodigoPareamento>(
+                        "/api/pareamento/codigo",
+                        &CorpoTelefone {
+                            telefone: "5511900000000".to_owned(),
+                        },
+                    )
+                }
+            })
+            .await;
+            codigo.expect("código");
+            fabrica
+                .ponte()
+                .await
+                .receber(EventoMotor::PareamentoConcluido {
+                    jid: TELEFONE_PROPRIO.parse().expect("jid"),
+                    lid: LID_PROPRIO.parse().expect("lid"),
+                });
+            esperar_estado(&cliente, |e| e.pareamento.is_none()).await;
+            let saiu = desconectar(&cliente).await;
+            let depois = esperar_estado(&cliente, |e| e.pareamento.is_some()).await;
+            let de_novo = desconectar(&cliente).await;
+            sinal.send(()).expect("o serve espera o sinal");
+            (saiu, depois, de_novo)
+        };
+        let servido = servir(
+            &opcoes,
+            &fabrica,
+            async move {
+                let _ = parada.await;
+            },
+            || (),
+        );
+        let (servido, (saiu, depois, de_novo)) = tokio::join!(servido, celular);
+
+        servido.expect("encerra sem erro no sinal");
+        assert_eq!(saiu.expect("logout"), serde_json::json!({"ok": true}));
+        assert!(
+            fabrica.motor.chamadas().iter().any(|c| c.metodo == "sair"),
+            "o logout não chegou ao motor"
+        );
+        assert!(
+            !depois.pareamento.expect("conexão").desconectada,
+            "o logout pedido pela API não é o celular que desconectou"
+        );
+        assert!(
+            matches!(de_novo, Err(ErroSock::Servidor { status: 409, .. })),
+            "{de_novo:?}"
+        );
+        let banco = a.raiz.path().join("historico.db");
+        let chave = Chave::carregar_ou_criar(&opcoes.chave, &banco).expect("a chave ficou");
+        zap_historico::Historico::abrir(&banco, &chave).expect("o histórico ficou e abre");
     }
 
     /// A pasta de uma conta com a sessão gravada (o banco e o WAL), a trava tomada e o motor falso

@@ -21,11 +21,11 @@ use whatsapp_rust::wacore::reporting_token::generate_message_secret;
 use whatsapp_rust::wacore::store::DevicePropsOverride;
 use whatsapp_rust::wacore::store::device::default_history_sync_config;
 use whatsapp_rust::{
-    AppStateResyncMode, AppStateResyncReport, ChatActivity, Client, EditRequest,
-    GroupCreateOptions, GroupDescription, GroupMetadata, GroupParticipantOptions, GroupSubject,
-    MediaReuploadRequest, MembershipApprovalMode, PollRef, PresencePolicy, PresenceStatus,
-    PreviousDescription, ProfilePictureRequest, ProfilePictureTarget, PushNameOutcome, SendError,
-    SendRequest, WAPatchName, schemas,
+    AppStateResyncMode, AppStateResyncReport, ChatActivity, Client, DeregistrationOutcome,
+    EditRequest, GroupCreateOptions, GroupDescription, GroupMetadata, GroupParticipantOptions,
+    GroupSubject, MediaReuploadRequest, MembershipApprovalMode, PollRef, PresencePolicy,
+    PresenceStatus, PreviousDescription, ProfilePictureRequest, ProfilePictureTarget,
+    PushNameOutcome, SendError, SendRequest, WAPatchName, schemas,
 };
 
 use zap_motor_contrato::{
@@ -39,6 +39,7 @@ use zap_motor_contrato::{
 };
 
 use crate::chamadas::{AlcaWhatsApp, Ofertas, pontas_de_video};
+use crate::confirmacao::Confirmacoes;
 use crate::contas::{
     categoria_do_motor, com_par_lid, configuracao_privacidade, consultar_bloqueio, info_canal,
     info_usuarios, resultado_numero, valor_privacidade,
@@ -70,6 +71,11 @@ const NOME_APARELHO: &str = "zapPessoal";
 /// Prefixo dos erros da biblioteca no pareamento.
 const PREFIXO_ERRO_PAREAMENTO: &str = "gerando código de pareamento: ";
 
+/// Quanto um envio espera o `<ack>` do servidor depois de escrever a mensagem, para saber se ele a
+/// recusou; dentro do prazo do serviço (`zap_sock::PRAZO_ENVIO`, 45 s), que conta também a cifra e
+/// o envio.
+const PRAZO_CONFIRMACAO: Duration = Duration::from_secs(30);
+
 /// Quanto o pareamento espera o socket abrir antes de pedir o código.
 const PRAZO_SOCKET_PAREAMENTO: Duration = Duration::from_secs(30);
 
@@ -89,6 +95,9 @@ pub struct MotorWhatsApp {
     /// [`MotorWhatsApp::desconectar`].
     execucao: Mutex<Option<BotHandle>>,
     inscricao: Subscription,
+    /// Os envios à espera do `<ack>`, que traz a recusa do servidor.
+    confirmacoes: Arc<Confirmacoes>,
+    inscricao_confirmacoes: Subscription,
     esvaziador: tokio::task::JoinHandle<()>,
     /// As chamadas que estão tocando, alimentadas pela fila de eventos.
     ofertas: Ofertas,
@@ -150,9 +159,12 @@ impl MotorWhatsApp {
             aviso_fim,
             execucao: _,
             inscricao,
+            confirmacoes: _,
+            inscricao_confirmacoes,
             esvaziador,
             ofertas: _,
         } = self;
+        drop(inscricao_confirmacoes);
         drop(inscricao);
         drop(aviso_fim);
         drop(cliente);
@@ -207,6 +219,8 @@ impl MotorWhatsApp {
             ofertas.clone(),
         );
         let inscricao = cliente.subscribe_handler(entrada);
+        let confirmacoes = Arc::new(Confirmacoes::default());
+        let inscricao_confirmacoes = cliente.subscribe_handler(confirmacoes.clone());
         let esvaziador = tokio::spawn(esvaziador.esvaziar());
         let motor = Self {
             cliente,
@@ -214,6 +228,8 @@ impl MotorWhatsApp {
             aviso_fim,
             execucao: Mutex::new(None),
             inscricao,
+            confirmacoes,
+            inscricao_confirmacoes,
             esvaziador,
             ofertas,
         };
@@ -285,10 +301,22 @@ impl Motor for MotorWhatsApp {
             .map_err(erro_pareamento)
     }
 
-    async fn enviar(&self, pedido: PedidoEnvio) -> Result<ResultadoEnvio, ErroMotor> {
+    async fn sair(&self) -> Result<(), ErroMotor> {
+        if !self.conectado() {
+            return Err(ErroMotor::Desconectado);
+        }
+        resultado_logout(self.cliente.logout().await.deregistration)
+    }
+
+    async fn enviar(&self, mut pedido: PedidoEnvio) -> Result<ResultadoEnvio, ErroMotor> {
+        let id = pedido
+            .id
+            .get_or_insert_with(|| self.gerar_id_mensagem())
+            .clone();
         let opcoes = opcoes_envio(&pedido)?;
+        let espera = self.confirmacoes.esperar(id);
         let PedidoEnvio { para, mensagem, .. } = pedido;
-        if sem_cifra_de_conversa(&para) {
+        let resultado = if sem_cifra_de_conversa(&para) {
             // Canal, lista de transmissão e status não são criações E2E: o envio comum assina
             // com o telefone da conta, lido antes para não devolver erro de mensagem já enviada.
             let remetente = self.telefone_da_conta()?;
@@ -297,15 +325,17 @@ impl Motor for MotorWhatsApp {
                 .send(SendRequest::new(&para, mensagem).with_options(opcoes))
                 .await
                 .map_err(|erro| self.erro_de_envio(erro))?;
-            Ok(resultado_envio(resultado, remetente))
+            resultado_envio(resultado, remetente)
         } else {
             let (resultado, criador) = self
                 .cliente
                 .send_creation_message_with_options(&para, mensagem, opcoes)
                 .await
                 .map_err(|erro| self.erro_de_envio(erro))?;
-            Ok(resultado_envio(resultado, criador))
-        }
+            resultado_envio(resultado, criador)
+        };
+        espera.resultado(PRAZO_CONFIRMACAO).await?;
+        Ok(resultado)
     }
 
     async fn editar(
@@ -1182,6 +1212,21 @@ fn erro_pareamento(erro: PairError) -> ErroMotor {
     }
 }
 
+/// O resultado do logout já pedido. A queda da conexão no meio não vira [`ErroMotor::Desconectado`]:
+/// esse erro diz que nada foi pedido, e aqui o logout já encerrou o motor.
+fn resultado_logout(saida: DeregistrationOutcome) -> Result<(), ErroMotor> {
+    match saida {
+        DeregistrationOutcome::Confirmed => Ok(()),
+        DeregistrationOutcome::Failed { source } => match erro_iq(source) {
+            ErroMotor::Desconectado => Err(ErroMotor::Motor(
+                "a conexão caiu durante o logout".to_owned(),
+            )),
+            outro => Err(outro),
+        },
+        outro => Err(ErroMotor::Motor(format!("logout não pedido: {outro:?}"))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -1194,7 +1239,8 @@ mod tests {
     use whatsapp_rust::wacore::store::DeviceCommand;
     use whatsapp_rust::wacore::types::lid_pn::LearningSource;
     use whatsapp_rust::{
-        AppStateError, AppStateResyncReport, IqError, PresencePolicy, WAPatchName,
+        AppStateError, AppStateResyncReport, DeregistrationOutcome, IqError, PresencePolicy,
+        WAPatchName,
     };
 
     use zap_motor_contrato::{
@@ -1205,7 +1251,7 @@ mod tests {
 
     use super::{
         MotorWhatsApp, erro_app_state, erro_iq, erro_pareamento, opcoes_pareamento,
-        relatorio_do_motor,
+        relatorio_do_motor, resultado_logout,
     };
     use crate::esvaziador::tests::ReceptorGravado;
 
@@ -1517,6 +1563,25 @@ mod tests {
                 repetiveis: vec![ColecaoAppState::RegularBaixa],
                 puladas: vec![ColecaoAppState::CriticaDesbloqueioBaixa],
             }
+        );
+    }
+
+    /// O logout já pedido nunca volta como "nada foi pedido": a conexão que cai no meio é falha do
+    /// logout, e a sessão daqui não serve mais.
+    #[test]
+    fn logout_que_perde_a_conexao_no_meio_nao_vira_desconectado() {
+        assert_eq!(resultado_logout(DeregistrationOutcome::Confirmed), Ok(()));
+        assert!(matches!(
+            resultado_logout(DeregistrationOutcome::Failed {
+                source: IqError::NotConnected
+            }),
+            Err(ErroMotor::Motor(_))
+        ));
+        assert_eq!(
+            resultado_logout(DeregistrationOutcome::Failed {
+                source: IqError::Timeout
+            }),
+            Err(ErroMotor::PrazoEsgotado)
         );
     }
 
