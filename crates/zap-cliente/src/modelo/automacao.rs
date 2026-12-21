@@ -100,6 +100,7 @@ mod testes {
             jid: jid.into(),
             nome: nome.into(),
             numero: numero.into(),
+            ..Default::default()
         }
     }
 

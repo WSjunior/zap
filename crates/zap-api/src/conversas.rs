@@ -88,6 +88,10 @@ pub struct Contato {
     pub nome: String,
     #[serde(alias = "Numero")]
     pub numero: String,
+    /// Quantas pessoas o grupo tem, contando a conta; fora do JSON no contato e no grupo de
+    /// tamanho que o zap ainda não sabe.
+    #[serde(skip_serializing_if = "omitir::zero")]
+    pub participantes: i64,
 }
 
 /// `{contatos}` de `GET /api/contatos` e de `GET /contatos` do socket.

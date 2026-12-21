@@ -105,6 +105,7 @@ pub(crate) fn contato(jid: &str, numero: &str, nome: &str) -> Contato {
         jid: jid.to_owned(),
         numero: numero.to_owned(),
         nome: nome.to_owned(),
+        ..Default::default()
     }
 }
 

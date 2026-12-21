@@ -56,6 +56,7 @@ fn salvar_contato(ambiente: &AmbienteAcoes, de: &str, nome: &str) {
                 jid: de.to_owned(),
                 nome: nome.to_owned(),
                 numero: de.split('@').next().unwrap_or_default().to_owned(),
+                ..Default::default()
             },
             true,
         )

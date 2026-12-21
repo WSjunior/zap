@@ -92,6 +92,7 @@ async fn enviar_texto_com_mencao() {
                 jid: ana.to_owned(),
                 numero: "556211110000".to_owned(),
                 nome: "Ana".to_owned(),
+                ..Default::default()
             },
             true,
         )

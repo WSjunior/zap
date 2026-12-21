@@ -321,9 +321,11 @@ fn desarquivar_ao_receber(
 
 pub(crate) fn candidatos_em(conexao: &Connection) -> Result<Vec<Contato>, ErroHistorico> {
     let mut comando = conexao.prepare(
-        "SELECT jid, nome, numero FROM (
-			SELECT c.jid, COALESCE(c.nome_conversa, pn.nome, cn.nome, '') AS nome, c.numero, 0 AS ordem, c.recencia FROM (
+        "SELECT jid, nome, numero, participantes FROM (
+			SELECT c.jid, COALESCE(c.nome_conversa, pn.nome, cn.nome, '') AS nome, c.numero, c.participantes, 0 AS ordem, c.recencia FROM (
 				SELECT c.jid, c.nome AS nome_conversa,
+				       -- `membros` conta só os outros (0 = não se sabe); o grupo tem também a conta.
+				       CASE WHEN c.membros > 0 THEN c.membros + 1 ELSE 0 END AS participantes,
 				       COALESCE(c.numero, ct.numero,
 				                CASE WHEN c.jid LIKE '%@s.whatsapp.net' THEN substr(c.jid, 1, instr(c.jid, '@') - 1) END,
 				                '') AS numero,
@@ -334,7 +336,7 @@ pub(crate) fn candidatos_em(conexao: &Connection) -> Result<Vec<Contato>, ErroHi
 			LEFT JOIN contatos pn ON pn.jid = c.numero || '@s.whatsapp.net'
 			LEFT JOIN contatos cn ON cn.jid = c.jid
 			UNION ALL
-			SELECT ct.jid, ct.nome, ct.numero, 1, 0
+			SELECT ct.jid, ct.nome, ct.numero, 0, 1, 0
 			FROM contatos ct
 			WHERE ct.jid LIKE '%@s.whatsapp.net' AND ct.numero IS NOT NULL AND ct.numero <> ''
 			  AND ct.nome IS NOT NULL AND ct.nome <> ''
@@ -346,6 +348,7 @@ pub(crate) fn candidatos_em(conexao: &Connection) -> Result<Vec<Contato>, ErroHi
                 jid: linha.get(0)?,
                 nome: linha.get(1)?,
                 numero: linha.get(2)?,
+                participantes: linha.get(3)?,
             })
         })?
         .collect::<Result<_, _>>()?;

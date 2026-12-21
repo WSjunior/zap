@@ -379,6 +379,7 @@ impl Gravador {
             jid: jid.to_string(),
             numero: self.numero(&jid, telefone.as_ref()).await,
             nome: agenda,
+            ..Default::default()
         };
         let sobrescrever = !contato.nome.is_empty();
         self.servico()

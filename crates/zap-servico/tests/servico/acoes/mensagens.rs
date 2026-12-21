@@ -364,6 +364,7 @@ async fn enviar_contatos() {
                 jid: "5562999990000@s.whatsapp.net".to_owned(),
                 numero: "5562999990000".to_owned(),
                 nome: "Ana Souza".to_owned(),
+                ..Default::default()
             },
             true,
         )

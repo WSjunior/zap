@@ -166,6 +166,7 @@ mod tests {
             jid: jid.to_owned(),
             nome: nome.to_owned(),
             numero: numero.to_owned(),
+            ..Default::default()
         }
     }
 

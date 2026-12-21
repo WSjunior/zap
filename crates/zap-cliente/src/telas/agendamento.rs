@@ -749,5 +749,6 @@ fn contato_da_conversa(c: &Conversa) -> Contato {
             c.nome.clone()
         },
         numero: c.numero.clone(),
+        ..Default::default()
     }
 }
