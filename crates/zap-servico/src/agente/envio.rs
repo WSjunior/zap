@@ -223,8 +223,8 @@ async fn enviar_e_registrar(
     }
 }
 
-/// A falha do envio, que vai para o log: 400 quando a mensagem com certeza não saiu (o motor ou o
-/// WhatsApp recusou), como no `/enviar`; 502 quando pode ter saído.
+/// A falha do envio, que vai para o log: 400 na recusa do motor ou do WhatsApp
+/// ([`ErroAcao::Recusado`]), como no `/enviar`; as outras falhas seguem em 502.
 fn falha_do_envio(erro: &ErroAcao) -> Response {
     log::warn!("envio do agente falhou: {erro}");
     let status = if matches!(erro, ErroAcao::Recusado(_)) {
