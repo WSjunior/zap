@@ -4,14 +4,14 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Image, MouseButton, MouseDownEvent, ObjectFit, Pixels, Point,
-    Window, div, img, prelude::*, px,
+    AnyElement, ClickEvent, Context, Image, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit,
+    Pixels, Point, ScrollEvent, Window, div, img, prelude::*, px,
 };
 
 use crate::api::Mensagem;
 use crate::app::{ItemMenu, Menu, Visualizador, Zap};
 use crate::midia::audio::minutos;
-use crate::modelo::visor::faixa;
+use crate::modelo::visor::{PASSO_DO_ZOOM, faixa, zoom_da_roda};
 use crate::tema::fonte;
 use crate::ui::comum::{avatar, botao_icone, botao_icone_cor};
 use crate::ui::icone::{Icone, icone};
@@ -40,7 +40,7 @@ impl Zap {
         let Some(v) = self.visualizador.as_ref() else {
             return div().into_any_element();
         };
-        let (n, atual, zoom, cheia) = (v.itens.len(), v.atual, v.zoom, v.tela_cheia);
+        let (n, atual, cheia) = (v.itens.len(), v.atual, v.tela_cheia);
         let Some(m) = v.itens.get(atual).cloned() else {
             return div().into_any_element();
         };
@@ -69,7 +69,41 @@ impl Zap {
             self.render_video(&m, area, cx)
         } else {
             let imagem = self.midia_imagem(&m, cx).or_else(|| self.miniatura(&m, cx));
+            let foto = imagem
+                .clone()
+                .and_then(|i| i.use_render_image(window, cx))
+                .map(|r| r.size(0))
+                .map(|s| (i32::from(s.width) as f32, i32::from(s.height) as f32));
+            let quadro = self.enquadrar_foto(foto.map(|f| (f, area)));
+            let (enquadramento, movendo) = self
+                .visualizador
+                .as_ref()
+                .map_or_else(Default::default, |v| (v.enquadramento, v.arrasto.is_some()));
+            let (desvio, movel) = (enquadramento.desvio, enquadramento.zoom > 1.);
             div()
+                .id("area-da-foto")
+                .when(movel, |d| d.cursor_grab())
+                .when(movel && movendo, |d| d.cursor_grabbing())
+                .on_scroll(cx.listener(move |z, e: &ScrollEvent, _, cx| {
+                    cx.stop_propagation();
+                    let linha = px(20.);
+                    let linhas = e.delta.pixel_delta(linha).y / linha;
+                    let centro = (largura / 2., TOPO + area.1 / 2.);
+                    let ponto = (
+                        f32::from(e.position.x) - centro.0,
+                        f32::from(e.position.y) - centro.1,
+                    );
+                    z.ampliar(zoom_da_roda(linhas), ponto, cx);
+                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|z, e: &MouseDownEvent, _, cx| {
+                        if let Some(v) = z.visualizador.as_mut() {
+                            v.arrasto = Some(e.position);
+                            cx.notify();
+                        }
+                    }),
+                )
                 .size_full()
                 .flex()
                 .items_center()
@@ -78,15 +112,18 @@ impl Zap {
                     d.child(
                         div()
                             .id("imagem-visualizador")
+                            .relative()
+                            .left(px(desvio.0))
+                            .top(px(desvio.1))
+                            .flex_none()
                             .flex()
                             .items_center()
                             .justify_center()
                             .child(
                                 img(i)
-                                    .max_w(px(area.0 * zoom))
-                                    .max_h(px(area.1 * zoom))
-                                    .when(zoom > 1., |d| {
-                                        d.w(px(area.0 * zoom)).h(px(area.1 * zoom))
+                                    .map(|d| match quadro {
+                                        Some((l, a)) => d.w(px(l)).h(px(a)),
+                                        None => d.max_w(px(area.0)).max_h(px(area.1)),
                                     })
                                     .object_fit(ObjectFit::Contain),
                             )
@@ -114,6 +151,8 @@ impl Zap {
                 .justify_center()
                 .cursor_pointer()
                 .child(icone(i, px(24.), gpui::white()))
+                // Apertar a seta não segura a foto que está embaixo.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |z, _, _, cx| z.andar_no_visualizador(passo, cx)))
         };
         let anterior = (atual > 0).then(|| seta("anterior", Icone::ChevronEsquerda, -1));
@@ -127,6 +166,12 @@ impl Zap {
             .flex()
             .flex_col()
             .occlude()
+            // Na janela inteira: o arrasto continua quando o ponteiro sai de cima da foto.
+            .on_mouse_move(cx.listener(|z, e: &MouseMoveEvent, _, cx| z.arrastar_foto(e, cx)))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|z, _, _, cx| z.soltar_foto(cx)),
+            )
             .child(self.render_topo_do_visualizador(&m, cx))
             .child(
                 div()
@@ -204,10 +249,10 @@ impl Zap {
             )
             .when(foto_aberta, |d| {
                 d.child(acao("zoom-menos", Icone::ZoomMenos, |z, _, _, cx| {
-                    z.ampliar(1. / 1.25, cx);
+                    z.ampliar(1. / PASSO_DO_ZOOM, (0., 0.), cx);
                 }))
                 .child(acao("zoom-mais", Icone::ZoomMais, |z, _, _, cx| {
-                    z.ampliar(1.25, cx);
+                    z.ampliar(PASSO_DO_ZOOM, (0., 0.), cx);
                 }))
             })
             .child(acao("ir-para", Icone::Conversas, |z, m, _, cx| {
@@ -493,9 +538,48 @@ impl Zap {
         .detach();
     }
 
-    fn ampliar(&mut self, vezes: f32, cx: &mut Context<Self>) {
-        if let Some(v) = self.visualizador.as_mut() {
-            v.zoom = (v.zoom * vezes).clamp(1., 4.);
+    /// Guarda as medidas deste desenho e devolve o tamanho da foto na tela.
+    fn enquadrar_foto(&mut self, medidas: Option<((f32, f32), (f32, f32))>) -> Option<(f32, f32)> {
+        let v = self.visualizador.as_mut()?;
+        v.medidas = medidas;
+        let (foto, area) = medidas?;
+        v.enquadramento = v.enquadramento.prender(foto, area);
+        Some(v.enquadramento.tamanho(foto, area))
+    }
+
+    /// `ponto` é o que fica parado, medido a partir do centro da área da foto.
+    fn ampliar(&mut self, vezes: f32, ponto: (f32, f32), cx: &mut Context<Self>) {
+        if let Some(v) = self.visualizador.as_mut()
+            && let Some((foto, area)) = v.medidas
+        {
+            v.enquadramento = v.enquadramento.aproximar(vezes, ponto, foto, area);
+            cx.notify();
+        }
+    }
+
+    fn arrastar_foto(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+        // O botão solto fora da janela não avisa: o arrasto acaba no primeiro movimento sem ele.
+        if !e.dragging() {
+            self.soltar_foto(cx);
+            return;
+        }
+        if let Some(v) = self.visualizador.as_mut()
+            && let Some(antes) = v.arrasto
+            && let Some((foto, area)) = v.medidas
+        {
+            let passo = e.position - antes;
+            v.arrasto = Some(e.position);
+            v.enquadramento =
+                v.enquadramento
+                    .mover((f32::from(passo.x), f32::from(passo.y)), foto, area);
+            cx.notify();
+        }
+    }
+
+    fn soltar_foto(&mut self, cx: &mut Context<Self>) {
+        if let Some(v) = self.visualizador.as_mut()
+            && v.arrasto.take().is_some()
+        {
             cx.notify();
         }
     }
@@ -514,7 +598,9 @@ impl Visualizador {
     fn mostrar(&mut self, i: usize) {
         if i < self.itens.len() {
             self.atual = i;
-            self.zoom = 1.;
+            self.enquadramento = Default::default();
+            self.medidas = None;
+            self.arrasto = None;
         }
     }
 }

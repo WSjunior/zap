@@ -1079,7 +1079,9 @@ impl Zap {
         self.visualizador = Some(Visualizador {
             itens,
             atual,
-            zoom: 1.,
+            enquadramento: Default::default(),
+            medidas: None,
+            arrasto: None,
             tela_cheia: false,
         });
         cx.notify();

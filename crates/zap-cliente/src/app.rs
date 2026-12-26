@@ -29,6 +29,7 @@ use crate::modelo::baixa::Baixa;
 use crate::modelo::interacao::EstadoInteracao;
 use crate::modelo::lista::{Filtro, casa_busca};
 use crate::modelo::mensagens::{self, Linha};
+use crate::modelo::visor::Enquadramento;
 use crate::telas::video::Tocador;
 use crate::tema::{Aparencia, Tema};
 use crate::ui::campo::{CampoTexto, EventoCampo};
@@ -284,7 +285,11 @@ pub(crate) struct Arquivo {
 pub(crate) struct Visualizador {
     pub itens: Vec<Mensagem>,
     pub atual: usize,
-    pub zoom: f32,
+    pub enquadramento: Enquadramento,
+    /// Tamanho da foto e da área dela no último desenho; `None` até a foto ser decodificada.
+    pub medidas: Option<((f32, f32), (f32, f32))>,
+    /// Onde o ponteiro estava no último passo do arrasto da foto.
+    pub arrasto: Option<Point<Pixels>>,
     pub tela_cheia: bool,
 }
 
