@@ -18,6 +18,9 @@ pub(crate) enum Metodo {
     Post,
 }
 
+/// O maior corpo que vai na mesma escrita do cabeçalho; mídia e foto vão à parte, sem cópia.
+const CORPO_JUNTO: usize = 4096;
+
 /// Pedido HTTP: rota com a query, tipo do corpo e corpo.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Pedido<'a> {
@@ -153,8 +156,17 @@ pub(crate) fn escrever_pedido(saida: &mut impl Write, pedido: &Pedido<'_>) -> io
         cabecalho.push_str(&format!("Content-Length: {}\r\n", pedido.corpo.len()));
     }
     cabecalho.push_str("\r\n");
-    saida.write_all(cabecalho.as_bytes())?;
-    saida.write_all(pedido.corpo)?;
+    let mut inicio = cabecalho.into_bytes();
+    // Numa escrita só: a rota que não lê o corpo pode responder e fechar assim que recebe o
+    // cabeçalho, e a segunda escrita falharia com o pedido já atendido.
+    let junto = pedido.corpo.len() <= CORPO_JUNTO;
+    if junto {
+        inicio.extend_from_slice(pedido.corpo);
+    }
+    saida.write_all(&inicio)?;
+    if !junto {
+        saida.write_all(pedido.corpo)?;
+    }
     saida.flush()
 }
 
@@ -294,6 +306,34 @@ mod tests {
 
     fn resposta(bruta: &str) -> io::Result<Resposta> {
         ler_resposta(&mut Cursor::new(bruta.as_bytes().to_vec()))
+    }
+
+    /// O servidor que responde e fecha logo depois de receber alguma coisa.
+    struct FechaDepoisDaPrimeira(Vec<u8>);
+
+    impl Write for FechaDepoisDaPrimeira {
+        fn write(&mut self, dados: &[u8]) -> io::Result<usize> {
+            if !self.0.is_empty() {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            self.0.extend_from_slice(dados);
+            Ok(dados.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn pedido_pequeno_chega_inteiro_a_quem_responde_sem_ler_o_corpo() {
+        let mut saida = FechaDepoisDaPrimeira(Vec::new());
+        escrever_pedido(
+            &mut saida,
+            &Pedido::post("/api/desconectar", "application/json", b"{}"),
+        )
+        .expect("o servidor fechou no meio do pedido");
+        assert!(saida.0.ends_with(b"\r\n\r\n{}"));
     }
 
     #[test]
