@@ -155,12 +155,11 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
-# Build local de release: rápido de compilar.
+# Sem LTO entre crates: na etapa final do build (4 núcleos), o fat leva 217 s, o thin 196 s e sem
+# ele 33 s, com o binário do tamanho do thin.
 [profile.release]
-lto = "thin"
 strip = true
 
 # O binário publicado (cargo build --profile dist).
 [profile.dist]
 inherits = "release"
-lto = "fat"

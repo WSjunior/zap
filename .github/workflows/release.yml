@@ -4,11 +4,27 @@
 # Para quem instala o zap por conta própria (o Hangar): zap_<versão>_<os>_<arch>.tar.gz|zip com o
 # zap sozinho na raiz e o checksums.txt. Tag com "-" (v0.4.0-rc.1) sai como pré-release, fora do
 # releases/latest que o instalar.sh e o zap atualizar baixam.
+#
+# Na main o mesmo build só prepara o cache das dependências: o GitHub não deixa uma tag ler o cache
+# gravado por outra tag, só o da main. Sem isso, todo release recompila as dependências do zero.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+    # O que muda as dependências ou o jeito de compilá-las.
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - "**/Cargo.toml"
+      - rust-toolchain.toml
+      - .github/dependencias.sh
+      - .github/workflows/release.yml
+  # O GitHub apaga o cache que passa 7 dias sem leitura.
+  schedule:
+    - cron: "17 6 */3 * *"
+  # Ensaio: compila como no release, sem publicar.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -29,17 +45,23 @@ jobs:
         run: rustup toolchain install
       - uses: rui314/setup-mold@v1
       - uses: Swatinem/rust-cache@v2.9.3
+        id: cache
         with:
           key: dist
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: A tag é a versão do workspace
+        if: github.ref_type == 'tag'
         run: |
           versao=$(cargo metadata --no-deps --format-version 1 --locked \
             | jq -r '.packages[] | select(.name == "zap") | .version')
           test "v$versao" = "$GITHUB_REF_NAME" || {
             echo "a tag $GITHUB_REF_NAME não é a versão do Cargo.toml (v$versao)"; exit 1; }
+      # Na main com o cache em dia não há o que compilar.
       - name: Build
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || steps.cache.outputs.cache-hit != 'true'
         run: cargo build --profile dist --locked -p zap -p zap-cliente
       - name: Pacote
+        if: github.ref_type == 'tag'
         run: |
           # Nome sem a versão: o instalar.sh baixa sempre releases/latest/download/<nome>.
           nome="zap-x86_64-linux"
@@ -56,6 +78,7 @@ jobs:
           tar -czf "zap_${GITHUB_REF_NAME#v}_linux_amd64.tar.gz" -C target/dist zap
           echo "PACOTE=$nome" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v7.0.2
+        if: github.ref_type == 'tag'
         with:
           name: linux
           path: |
@@ -84,9 +107,13 @@ jobs:
       - name: Rust do rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2.9.3
+        id: cache
         with:
           key: dist
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Na main com o cache em dia não há o que compilar.
       - name: Build
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || steps.cache.outputs.cache-hit != 'true'
         shell: pwsh
         env:
           GST: ${{ steps.gst.outputs.environment-path }}
@@ -99,6 +126,7 @@ jobs:
           if (-not (Test-Path $env:PERL)) { throw "Strawberry Perl ausente em $env:PERL" }
           cargo build --profile dist --locked -p zap -p zap-cliente
       - name: Pacote
+        if: github.ref_type == 'tag'
         shell: pwsh
         env:
           GST: ${{ steps.gst.outputs.environment-path }}
@@ -116,6 +144,7 @@ jobs:
           "$hash  $nome.zip" | Out-File -Encoding ascii "$nome.zip.sha256"
           Compress-Archive target/dist/zap.exe "zap_$($env:GITHUB_REF_NAME.TrimStart('v'))_windows_amd64.zip"
       - uses: actions/upload-artifact@v7.0.2
+        if: github.ref_type == 'tag'
         with:
           name: windows
           path: |
@@ -125,6 +154,7 @@ jobs:
 
   publicar:
     needs: [linux, windows]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
