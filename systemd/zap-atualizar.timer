@@ -1,10 +1,10 @@
 [Unit]
-Description=zap: procura versão nova uma vez por dia
+Description=zap: procura versão nova de hora em hora
 
 [Timer]
 OnStartupSec=10min
-OnCalendar=daily
-RandomizedDelaySec=1h
+OnCalendar=hourly
+RandomizedDelaySec=5min
 Persistent=true
 
 [Install]

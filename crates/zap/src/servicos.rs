@@ -1,6 +1,6 @@
 //! Os serviços no Windows, onde não há systemd: o `zapw servicos`, que sobe com a sessão (pela
 //! chave `Run` do registro que o instalador grava), liga o `zap serve` de cada conta sem janela,
-//! religa o que cair, sobe a bandeja e procura versão nova uma vez por dia.
+//! religa o que cair, sobe a bandeja e procura versão nova de hora em hora.
 //!
 //! Os comandos que no Linux chamam `systemctl --user` (criar, remover e reiniciar conta, subir a
 //! bandeja) passam por [`controlar`], que traduz a unit para o vigia:
@@ -132,7 +132,7 @@ mod windows {
     /// Maior log antes de virar `.1`.
     const LIMITE_LOG: u64 = 10 << 20;
     /// De quanto em quanto tempo o vigia procura versão nova.
-    const INTERVALO_ATUALIZACAO: Duration = Duration::from_hours(24);
+    const INTERVALO_ATUALIZACAO: Duration = Duration::from_hours(1);
     /// Quanto o serviço tem para o encerramento ordenado antes de ser encerrado à força.
     const ESPERA_ORDENADA: Duration = Duration::from_secs(20);
     /// Quanto o desligamento à força espera o serviço soltar a pasta.

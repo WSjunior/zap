@@ -1,7 +1,7 @@
 //! `zap atualizar`: procura uma versão nova do zap na página de releases e instala pelo
 //! `instalar.sh` dela.
 //!
-//! Com `--avisar` (o que o `zap-atualizar.timer` roda uma vez por dia), a versão nova só vira uma
+//! Com `--avisar` (o que o `zap-atualizar.timer` roda de hora em hora), a versão nova só vira uma
 //! notificação com o botão "Atualizar", e nada muda até o clique. A instalação reinicia os
 //! serviços, então a ligação em andamento adia a atualização.
 
@@ -21,9 +21,9 @@ use crate::pastas::{caminhos, caminhos_conta, pasta_dados};
 const REPO: &str = "WSjunior/zap";
 /// A versão que está rodando.
 const VERSAO: &str = env!("CARGO_PKG_VERSION");
-/// Quanto a notificação espera o clique: depois disso ela sai, e o timer do dia seguinte avisa
-/// de novo.
-const ESPERA_CLIQUE: Duration = Duration::from_hours(20);
+/// Quanto a notificação espera o clique: sai antes da próxima procura, de hora em hora, que avisa
+/// de novo sem empilhar outra.
+const ESPERA_CLIQUE: Duration = Duration::from_mins(50);
 /// Quanto cada serviço tem para dizer se está numa ligação.
 const PRAZO_STATUS: Duration = Duration::from_secs(5);
 

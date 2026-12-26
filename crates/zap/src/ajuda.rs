@@ -66,7 +66,7 @@ COMANDOS
   zap atualizar                    Instala a versão nova do release, se houver (espera a
                                    ligação em andamento acabar). --avisar: só mostra a
                                    notificação com o botão Atualizar; é o que o
-                                   zap-atualizar.timer roda uma vez por dia.
+                                   zap-atualizar.timer roda de hora em hora.
   zap version                      A versão instalada e a da API (também --version).
   zap help                         Esta ajuda. Cada comando tem a sua: zap <comando> --help.
 
@@ -190,8 +190,8 @@ const TROCAS_WINDOWS: &[(&str, &str)] = &[
         "aplicativos (atalho zap do menu Iniciar).",
     ),
     (
-        "zap-atualizar.timer roda uma vez por dia.",
-        "zapw servicos roda uma vez por dia.",
+        "zap-atualizar.timer roda de hora em hora.",
+        "zapw servicos roda de hora em hora.",
     ),
     (
         "  zap help                         Esta ajuda.",
