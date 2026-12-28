@@ -970,9 +970,8 @@ impl Zap {
                 let n = arquivos.len();
                 let previa: AnyElement = match a.as_ref().and_then(|a| a.imagem.clone()) {
                     Some(i) => img(i)
-                        .max_w(px(560.))
-                        .max_h(px(420.))
-                        .object_fit(gpui::ObjectFit::Contain)
+                        .size_full()
+                        .object_fit(gpui::ObjectFit::ScaleDown)
                         .into_any_element(),
                     None => div()
                         .size(px(240.))
@@ -1002,12 +1001,15 @@ impl Zap {
                         )
                         .into_any_element(),
                 };
+                // Em janela baixa quem encolhe é a prévia: a legenda e o botão ficam sempre à vista.
                 let conteudo = div()
+                    .min_h_0()
                     .flex()
                     .flex_col()
                     .gap(px(16.))
                     .child(
                         div()
+                            .flex_none()
                             .flex()
                             .items_center()
                             .justify_between()
@@ -1023,10 +1025,19 @@ impl Zap {
                                 }),
                             )),
                     )
-                    .child(div().flex().justify_center().child(previa))
+                    .child(
+                        div()
+                            .h(px(420.))
+                            .min_h_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(previa),
+                    )
                     .when(n > 1, |d| {
                         d.child(
                             div()
+                                .flex_none()
                                 .flex()
                                 .justify_center()
                                 .gap(px(8.))
@@ -1058,15 +1069,19 @@ impl Zap {
                     })
                     .child(
                         div()
+                            .flex_none()
                             .flex()
                             .items_end()
                             .gap(px(12.))
                             .child(
                                 div()
+                                    .id("legenda-envio")
                                     .flex_1()
+                                    .max_h(px(140.))
+                                    .overflow_y_scroll()
                                     .p(px(12.))
                                     .rounded(px(12.))
-                                    .bg(t.fundo_compositor)
+                                    .bg(t.fundo_busca)
                                     .child(legenda),
                             )
                             .child(
