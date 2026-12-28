@@ -1,9 +1,10 @@
 //! `zap atualizar`: procura uma versão nova do zap na página de releases e instala pelo
 //! `instalar.sh` dela.
 //!
-//! Com `--avisar` (o que o `zap-atualizar.timer` roda de hora em hora), a versão nova só vira uma
-//! notificação com o botão "Atualizar", e nada muda até o clique. A instalação reinicia os
-//! serviços, então a ligação em andamento adia a atualização.
+//! Com `--sozinho` (o que o `zap-atualizar.timer` roda a cada minuto), a versão nova entra assim que
+//! é publicada, e uma notificação conta depois. Com `--avisar`, ela só vira uma notificação com o
+//! botão "Atualizar", e nada muda até o clique. A instalação reinicia os serviços, então a ligação
+//! em andamento adia a atualização.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,9 +22,12 @@ use crate::pastas::{caminhos, caminhos_conta, pasta_dados};
 const REPO: &str = "WSjunior/zap";
 /// A versão que está rodando.
 const VERSAO: &str = env!("CARGO_PKG_VERSION");
-/// Quanto a notificação espera o clique: sai antes da próxima procura, de hora em hora, que avisa
-/// de novo sem empilhar outra.
+/// Quanto a notificação espera o clique.
 const ESPERA_CLIQUE: Duration = Duration::from_mins(50);
+/// O arquivo, na pasta de dados, com a versão que o `--sozinho` não conseguiu instalar.
+const ARQUIVO_FALHA: &str = "atualizacao-falhou";
+/// Quanto o `--sozinho` espera para tentar de novo a versão que falhou.
+const ESPERA_FALHA: Duration = Duration::from_hours(6);
 /// Quanto cada serviço tem para dizer se está numa ligação.
 const PRAZO_STATUS: Duration = Duration::from_secs(5);
 
@@ -33,8 +37,11 @@ use self::avisos::Avisos;
 #[derive(Debug, Parser)]
 struct ArgsAtualizar {
     /// Só avisa da versão nova, com o botão que instala.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "sozinho")]
     avisar: bool,
+    /// Instala sem perguntar e avisa depois; numa ligação, deixa para a próxima procura.
+    #[arg(long)]
+    sozinho: bool,
 }
 
 /// O comando `zap atualizar [--avisar]`.
@@ -46,7 +53,7 @@ struct ArgsAtualizar {
 pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(), ErroCli> {
     let args: ArgsAtualizar = analisar("atualizar", argumentos, ErroDeFlag::Sair, ctx)?;
     let Some(tag) = versao_nova(VERSAO, &ultima_versao()?) else {
-        if !args.avisar {
+        if !args.avisar && !args.sozinho {
             writeln!(ctx.saida, "zap {VERSAO} é a versão mais nova")?;
         }
         return Ok(());
@@ -57,12 +64,29 @@ pub(crate) fn comando(argumentos: &[String], ctx: &mut Contexto<'_>) -> Result<(
         .and_then(prefixo)
         .ok_or_else(|| ErroCli::Mensagem("não sei onde o zap está instalado".to_owned()))?
         .to_owned();
-    let sockets = sockets(&pasta_dados(ctx.ambiente));
+    let raiz = pasta_dados(ctx.ambiente);
+    let sockets = sockets(&raiz);
     if args.avisar {
         return tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
             .block_on(avisar(&tag, &prefixo, &sockets));
+    }
+    if args.sozinho {
+        if em_ligacao(&sockets).is_some() || falhou_ha_pouco(&raiz.join(ARQUIVO_FALHA), &tag) {
+            return Ok(());
+        }
+        // Uma instalação por vez: a procura seguinte começa antes de um download lento acabar.
+        let trava = std::fs::File::create(raiz.join("atualizar.lock"))?;
+        if trava.try_lock().is_err() {
+            return Ok(());
+        }
+        let resultado = instalar(&tag, &prefixo);
+        if resultado.is_err() {
+            std::fs::write(raiz.join(ARQUIVO_FALHA), &tag)?;
+        }
+        contar(&tag, &resultado)?;
+        return resultado;
     }
     if let Some(conta) = em_ligacao(&sockets) {
         return Err(ErroCli::Mensagem(format!(
@@ -89,13 +113,42 @@ async fn avisar(tag: &str, prefixo: &Path, sockets: &[(String, PathBuf)]) -> Res
             continue;
         }
         let resultado = instalar(tag, prefixo);
-        let (titulo, corpo) = match &resultado {
-            Ok(()) => (format!("zap atualizado para {tag}"), String::new()),
-            Err(erro) => ("A atualização do zap falhou".to_owned(), erro.to_string()),
-        };
+        let (titulo, corpo) = desfecho(tag, &resultado);
         avisos.informar(&titulo, &corpo).await?;
         return resultado;
     }
+}
+
+/// O título e o corpo da notificação que conta como a instalação terminou.
+fn desfecho(tag: &str, resultado: &Result<(), ErroCli>) -> (String, String) {
+    match resultado {
+        Ok(()) => (format!("zap atualizado para {tag}"), String::new()),
+        Err(erro) => ("A atualização do zap falhou".to_owned(), erro.to_string()),
+    }
+}
+
+/// Conta numa notificação como a instalação terminou. Servidor sem desktop não tem onde mostrar: o
+/// registro do serviço já guarda a falha.
+fn contar(tag: &str, resultado: &Result<(), ErroCli>) -> Result<(), ErroCli> {
+    let (titulo, corpo) = desfecho(tag, resultado);
+    let avisado: Result<(), ErroCli> = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async { Avisos::conectar().await?.informar(&titulo, &corpo).await });
+    if let Err(erro) = avisado {
+        log::info!("{titulo} (sem notificação: {erro})");
+    }
+    Ok(())
+}
+
+/// Se a instalação da `tag` falhou há menos de [`ESPERA_FALHA`]: sem isso, a procura de minuto em
+/// minuto baixaria o pacote de novo a cada uma.
+fn falhou_ha_pouco(arquivo: &Path, tag: &str) -> bool {
+    let recente = || {
+        let idade = arquivo.metadata().ok()?.modified().ok()?.elapsed().ok()?;
+        Some(idade < ESPERA_FALHA)
+    };
+    std::fs::read_to_string(arquivo).is_ok_and(|falhou| falhou == tag) && recente() == Some(true)
 }
 
 /// A tag da versão nova em `url` (o endereço final de `releases/latest`, que termina em
@@ -394,6 +447,19 @@ mod tests {
             None
         );
         assert_eq!(versao_nova("0.2.0", ""), None);
+    }
+
+    #[test]
+    fn so_a_versao_que_falhou_espera_para_tentar_de_novo() {
+        let pasta = tempfile::tempdir().expect("pasta");
+        let arquivo = pasta.path().join(ARQUIVO_FALHA);
+        assert!(!falhou_ha_pouco(&arquivo, "v0.3.0"), "nenhuma falhou");
+        std::fs::write(&arquivo, "v0.3.0").expect("marca");
+        assert!(falhou_ha_pouco(&arquivo, "v0.3.0"));
+        assert!(
+            !falhou_ha_pouco(&arquivo, "v0.3.1"),
+            "a seguinte entra logo"
+        );
     }
 
     #[test]

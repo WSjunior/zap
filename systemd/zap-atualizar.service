@@ -1,7 +1,10 @@
 [Unit]
-Description=zap: avisa da versão nova do release, com o botão que instala
+Description=zap: instala a versão nova do release assim que ela sai
 After=graphical-session.target network-online.target
 
 [Service]
 Type=simple
-ExecStart=@BIN@/zap atualizar --avisar
+ExecStart=@BIN@/zap atualizar --sozinho
+# Roda a cada minuto: o "iniciou" e o "terminou" do systemd não enchem o registro; a saída do zap fica.
+SyslogLevel=notice
+LogLevelMax=notice

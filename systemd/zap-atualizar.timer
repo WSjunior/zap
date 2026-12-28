@@ -1,11 +1,10 @@
 [Unit]
-Description=zap: procura versão nova de hora em hora
+Description=zap: procura versão nova a cada minuto
 
 [Timer]
-OnStartupSec=10min
-OnCalendar=hourly
-RandomizedDelaySec=5min
-Persistent=true
+OnStartupSec=1min
+OnCalendar=minutely
+AccuracySec=5s
 
 [Install]
 WantedBy=timers.target

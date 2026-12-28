@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Instala ou atualiza o zap pelo último release: baixa o pacote, confere o checksum, copia
 # binários, serviços, atalho e ícone para ~/.local (o `make instalar` do pacote, que reinicia os
-# serviços que já estão rodando) e liga o serviço da conta, o ícone e o aviso de versão nova.
+# serviços que já estão rodando) e liga o serviço da conta, o ícone e a atualização automática.
 #
 #   curl -fsSL https://raw.githubusercontent.com/WSjunior/zap/main/instalar.sh | bash
 #
@@ -40,7 +40,14 @@ primeira=1
 [ -x "$bin/zap" ] && primeira=0
 
 make -s -C "$PACOTE" instalar
-systemctl --user enable --now zap.service zap-tray.service zap-atualizar.timer
+# Quem atualiza fica com o que escolheu: serviço desligado de propósito continua desligado.
+if [ "$primeira" = 1 ]; then
+  systemctl --user enable --now zap.service zap-atualizar.timer
+  # Servidor sem desktop não tem barra para o ícone.
+  if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+    systemctl --user enable --now zap-tray.service
+  fi
+fi
 
 echo
 echo "zap $(cat "$PACOTE/VERSAO") instalado em $bin."

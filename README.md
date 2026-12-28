@@ -24,9 +24,9 @@ Pelo último [release](https://github.com/WSjunior/zap/releases), sem compilar (
 curl -fsSL https://raw.githubusercontent.com/WSjunior/zap/main/instalar.sh | bash
 ```
 
-O [instalar.sh](instalar.sh) baixa o pacote, confere o checksum, faz o `make instalar` dele e liga o serviço, o ícone e o aviso de versão nova. Na primeira instalação ele abre a janela com o QR code; rodar de novo atualiza sem abrir janela.
+O [instalar.sh](instalar.sh) baixa o pacote, confere o checksum, faz o `make instalar` dele e liga o serviço, o ícone (com desktop) e a atualização automática. Na primeira instalação ele abre a janela com o QR code; rodar de novo atualiza sem abrir janela.
 
-De hora em hora o `zap-atualizar.timer` procura versão nova no release. Quando há, aparece uma notificação com o botão **Atualizar**, e nada muda até o clique: ele roda o `instalar.sh` da versão nova, que reinicia os serviços (com uma ligação em andamento, a notificação pede para atualizar depois que ela acabar). À mão, `zap atualizar` faz o mesmo sem perguntar. Uma instalação pelo `make install` com a versão do release, ou mais nova, não recebe aviso. As bibliotecas de execução são as mesmas listadas abaixo para os vídeos e o envio de voz.
+A cada minuto o `zap-atualizar.timer` procura versão nova no release e a instala: roda o `instalar.sh` dela, que reinicia os serviços, e uma notificação conta depois (com uma ligação em andamento, espera ela acabar; a janela aberta passa a usar a versão nova quando for reaberta). À mão: `zap atualizar`. Para só ser avisado, com o botão **Atualizar**: `systemctl --user edit zap-atualizar.service`, trocando o `--sozinho` por `--avisar`. Uma instalação pelo `make install` com a versão do release, ou mais nova, não muda. As bibliotecas de execução são as mesmas listadas abaixo para os vídeos e o envio de voz.
 
 ### Windows
 
@@ -36,7 +36,7 @@ No PowerShell, sem permissão de administrador:
 irm https://raw.githubusercontent.com/WSjunior/zap/main/instalar.ps1 | iex
 ```
 
-O [instalar.ps1](instalar.ps1) baixa o `.zip` do release, confere o checksum, copia para `%LOCALAPPDATA%\Programs\zap` (outro lugar: `$env:PREFIX`), põe a pasta `bin` no PATH do usuário, cria o atalho **zap** no menu Iniciar e liga o `zapw servicos` na entrada da sessão. Esse vigia sobe o serviço de cada conta e o ícone na bandeja, religa o serviço que cair e procura versão nova de hora em hora, com a mesma notificação de **Atualizar** do Linux. O pacote já traz o ffmpeg e a parte do GStreamer que a janela usa: não há nada para instalar antes. Na primeira instalação ele abre a janela com o QR code; rodar de novo atualiza.
+O [instalar.ps1](instalar.ps1) baixa o `.zip` do release, confere o checksum, copia para `%LOCALAPPDATA%\Programs\zap` (outro lugar: `$env:PREFIX`), põe a pasta `bin` no PATH do usuário, cria o atalho **zap** no menu Iniciar e liga o `zapw servicos` na entrada da sessão. Esse vigia sobe o serviço de cada conta e o ícone na bandeja, religa o serviço que cair e procura versão nova a cada minuto e a instala, como no Linux. O pacote já traz o ffmpeg e a parte do GStreamer que a janela usa: não há nada para instalar antes. Na primeira instalação ele abre a janela com o QR code; rodar de novo atualiza.
 
 | O quê | Onde |
 |---|---|
