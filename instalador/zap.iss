@@ -85,6 +85,8 @@ var
   Situacao: TNewStaticText;
   OutroQr: TNewButton;
   Relogio: LongWord;
+  { Quantas vezes o QR code foi pedido. }
+  Pedidos: Integer;
   { O último estado.txt mostrado, e se algum QR code chegou à tela. }
   EstadoMostrado: String;
   MostrouQr: Boolean;
@@ -209,9 +211,10 @@ end;
 
 { ---- A página do QR code ---- }
 
+{ Uma pasta por pedido: o zap qr do pedido anterior pode ainda estar gravando na dele. }
 function PastaQr: String;
 begin
-  Result := ExpandConstant('{tmp}\qr');
+  Result := ExpandConstant('{tmp}\qr-') + IntToStr(Pedidos);
 end;
 
 procedure Mostrar(Texto: String; ComImagem, ComBotao: Boolean);
@@ -226,7 +229,7 @@ procedure PedirQr;
 var
   Codigo: Integer;
 begin
-  DelTree(PastaQr, True, True, True);
+  Pedidos := Pedidos + 1;
   ForceDirectories(PastaQr);
   EstadoMostrado := '';
   Mostrar('Preparando o QR code…', False, False);
