@@ -3,6 +3,9 @@
 # cria o atalho do menu Iniciar, liga o zapw servicos na entrada da sessão e o sobe. Na primeira
 # instalação, abre a janela com o QR code.
 #
+# Para quem não usa o terminal, o zap-instalador-windows.exe do release (instalador/zap.iss) faz o
+# mesmo na mesma pasta, com o QR code no assistente.
+#
 #   irm https://raw.githubusercontent.com/WSjunior/zap/main/instalar.ps1 | iex
 #
 # Outro lugar: $env:PREFIX (o padrão é %LOCALAPPDATA%\Programs\zap). Outro pacote (um .zip já
@@ -102,6 +105,14 @@ try {
             Set-ItemProperty 'HKCU:\Environment' -Name Path -Value $caminhos -Type ExpandString
             [Environment]::SetEnvironmentVariable('ZAP_INSTALADO', '1', 'User')
             [Environment]::SetEnvironmentVariable('ZAP_INSTALADO', $null, 'User')
+        }
+
+        # A versão em Aplicativos instalados, quando o zap veio pelo instalador (zap.iss).
+        $registro = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\zap-WSjunior_is1'
+        if (Test-Path $registro) {
+            $versao = (Get-Content (Join-Path $destino 'VERSAO') -Raw).Trim().TrimStart('v')
+            Set-ItemProperty $registro -Name DisplayVersion -Value $versao
+            Set-ItemProperty $registro -Name DisplayName -Value "zap $versao"
         }
 
         # O atalho do menu Iniciar abre a janela.

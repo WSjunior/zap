@@ -19,6 +19,7 @@ mod motor;
 mod pareamento;
 mod pastas;
 mod ponte;
+mod qr;
 mod servico;
 mod servicos;
 mod socket;

@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use zap_api::{EstadoConexao, PedidoEnvio, RespostaEnvio, ResumoEnvios};
+use zap_api::{EstadoConexao, PedidoEnvio, RespostaEnvio, RespostaOk, ResumoEnvios};
 use zap_sock::{Cliente, ErroSock};
 
 /// Prazo da consulta das estatísticas do `zap agentes status`.
@@ -34,6 +34,13 @@ pub(crate) trait Socket {
     /// Os do [`Cliente::obter`].
     fn estado(&self, socket: &Path, espera: Duration) -> Result<EstadoConexao, ErroSock>;
 
+    /// `POST /api/pareamento/qr`: o QR code chega depois, no estado da conta.
+    ///
+    /// # Errors
+    ///
+    /// Os do [`Cliente::postar`].
+    fn pedir_qr(&self, socket: &Path) -> Result<(), ErroSock>;
+
     /// `GET /estatisticas` da conta dos agentes.
     ///
     /// # Errors
@@ -61,6 +68,13 @@ impl Socket for SocketUnix {
             .com_espera(espera)
             .com_prazo(PRAZO_ESTADO)
             .obter("/api/estado")
+    }
+
+    fn pedir_qr(&self, socket: &Path) -> Result<(), ErroSock> {
+        Cliente::new(socket)
+            .com_prazo(PRAZO_ESTADO)
+            .postar::<_, RespostaOk>("/api/pareamento/qr", &())?;
+        Ok(())
     }
 
     fn estatisticas(&self, socket: &Path) -> Result<ResumoEnvios, ErroSock> {

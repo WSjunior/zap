@@ -33,6 +33,9 @@ COMANDOS
                                    Normalmente roda como serviço: systemctl --user status zap
   zap pair --phone 5511999999999   Vincula a conta por código (só na primeira vez) e grava
                                    o histórico inicial que o celular envia.
+  zap qr --pasta <pasta>           Grava na pasta o QR code da conexão (qr-<n>.bmp) e o
+                                   andamento dela (estado.txt), até a conta conectar. É o
+                                   que o instalador do Windows mostra.
   zap send --to <destino>          Envia o texto lido da entrada padrão.
                                    <destino>: JID (…@g.us, …@s.whatsapp.net, …@lid),
                                    número (com ou sem o nono dígito) ou nome exato da

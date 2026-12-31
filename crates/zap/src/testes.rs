@@ -2,7 +2,7 @@
 //! para o `serve` e o `pair`, o motor falso, que não fala com o WhatsApp, e a fábrica que o
 //! entrega no lugar do [`crate::motor::WhatsApp`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -39,6 +39,10 @@ pub(crate) struct SocketFalso {
     pub(crate) estatisticas: Mutex<Vec<PathBuf>>,
     /// O que o `/api/estado` responde em qualquer conta.
     pub(crate) estado: EstadoConexao,
+    /// O que ele responde antes disso, uma resposta por leitura.
+    pub(crate) estados: Mutex<VecDeque<EstadoConexao>>,
+    /// Quantas vezes o QR code foi pedido.
+    pub(crate) pedidos_qr: Mutex<usize>,
     /// Sem serviço: toda chamada falha como o socket sem ninguém.
     pub(crate) fora: bool,
 }
@@ -131,7 +135,20 @@ impl Socket for SocketFalso {
         if self.fora {
             return Err(servico_fora(socket));
         }
-        Ok(self.estado.clone())
+        let seguinte = self
+            .estados
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front();
+        Ok(seguinte.unwrap_or_else(|| self.estado.clone()))
+    }
+
+    fn pedir_qr(&self, _socket: &Path) -> Result<(), ErroSock> {
+        *self
+            .pedidos_qr
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) += 1;
+        Ok(())
     }
 
     fn estatisticas(&self, socket: &Path) -> Result<ResumoEnvios, ErroSock> {

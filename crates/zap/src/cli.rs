@@ -22,7 +22,7 @@ use zap_sock::{ErroArquivoConta, ErroSock};
 use crate::ajuda;
 use crate::socket::Socket;
 use crate::texto::ErroTexto;
-use crate::{atualizar, contas, envio, historico, janela, pareamento, servico, servicos, sql};
+use crate::{atualizar, contas, envio, historico, janela, pareamento, qr, servico, servicos, sql};
 
 /// O que um comando usa do processo: a entrada e as saídas padrão, as variáveis de ambiente, o
 /// socket das contas e o caminho do próprio executável. Os testes trocam tudo.
@@ -96,6 +96,7 @@ pub(crate) fn executar(argumentos: &[String], ctx: &mut Contexto<'_>) -> i32 {
     let resultado = match comando.as_str() {
         "serve" => servico::comando(resto, ctx),
         "pair" => pareamento::comando(resto, ctx),
+        "qr" => qr::comando(resto, ctx),
         "send" => envio::send(resto, ctx),
         "avisar" => envio::avisar(resto, ctx),
         "agentes" => envio::agentes(resto, ctx),

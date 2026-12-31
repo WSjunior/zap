@@ -1,6 +1,7 @@
 # Release a cada tag v*: os binários no perfil dist, publicados na página de releases com o
 # checksum. Linux: .tar.gz com units, atalho e ícone, instalável por `make instalar`. Windows: .zip
-# com os .exe, o ffmpeg e só a parte do GStreamer que a janela usa, instalável pelo instalar.ps1.
+# com os .exe, o ffmpeg e só a parte do GStreamer que a janela usa, instalável pelo instalar.ps1, e
+# o zap-instalador-windows.exe (Inno Setup, instalador/zap.iss), que mostra o QR code ao instalar.
 # Para quem instala o zap por conta própria (o Hangar): zap_<versão>_<os>_<arch>.tar.gz|zip com o
 # zap sozinho na raiz e o checksums.txt. Tag com "-" (v0.4.0-rc.1) sai como pré-release, fora do
 # releases/latest que o instalar.sh e o zap atualizar baixam.
@@ -23,7 +24,8 @@ on:
   # O GitHub apaga o cache que passa 7 dias sem leitura.
   schedule:
     - cron: "17 6 */3 * *"
-  # Ensaio: compila como no release, sem publicar.
+  # Ensaio: compila como no release, sem publicar. Os pacotes do Windows ficam nos artefatos da
+  # execução, para provar o instalador antes da tag.
   workflow_dispatch:
 
 permissions:
@@ -126,7 +128,7 @@ jobs:
           if (-not (Test-Path $env:PERL)) { throw "Strawberry Perl ausente em $env:PERL" }
           cargo build --profile dist --locked -p zap -p zap-cliente
       - name: Pacote
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         shell: pwsh
         env:
           GST: ${{ steps.gst.outputs.environment-path }}
@@ -136,18 +138,29 @@ jobs:
           python .github/dll_fora_do_windows.py target/dist/zap.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $nome = 'zap-x86_64-windows'
-          python .github/empacotar_windows.py $env:GST target/dist $nome $env:GITHUB_REF_NAME
+          $versao = (cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json).packages |
+            Where-Object name -eq 'zap' | ForEach-Object version
+          python .github/empacotar_windows.py $env:GST target/dist $nome "v$versao"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item config.exemplo.toml, LICENSE, README.md, desktop/zap.ico $nome
           Compress-Archive $nome "$nome.zip"
           $hash = (Get-FileHash "$nome.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $nome.zip" | Out-File -Encoding ascii "$nome.zip.sha256"
-          Compress-Archive target/dist/zap.exe "zap_$($env:GITHUB_REF_NAME.TrimStart('v'))_windows_amd64.zip"
+          Compress-Archive target/dist/zap.exe "zap_${versao}_windows_amd64.zip"
+
+          $raiz = (Resolve-Path $nome).Path
+          Get-ChildItem $raiz -Recurse -File |
+            ForEach-Object { $_.FullName.Substring($raiz.Length + 1) } |
+            Set-Content -Encoding utf8BOM zap.arquivos
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersao=$versao" "/DPacote=$raiz" `
+            "/DManifesto=$PWD\zap.arquivos" "/O$PWD" instalador\zap.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v7.0.2
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         with:
           name: windows
           path: |
+            zap-instalador-windows.exe
             zap-x86_64-windows.zip*
             zap_*_windows_amd64.zip
           if-no-files-found: error
