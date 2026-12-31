@@ -274,7 +274,7 @@ begin
     PararRelogio;
     WizardForm.NextButton.Caption := SetupMessage(msgButtonNext);
     Mostrar('Conta conectada!' + #13#10#13#10 +
-      'O celular está enviando as suas conversas; elas aparecem na janela aos poucos.', False, False);
+      'As conversas aparecem na janela do zap aos poucos.', False, False);
     { Quem reinstala com a conta já conectada não tem o que fazer aqui. }
     if not MostrouQr then
       WizardForm.NextButton.OnClick(WizardForm.NextButton);
@@ -318,7 +318,7 @@ begin
   Situacao.AutoSize := False;
   Situacao.WordWrap := True;
   Situacao.Font.Style := [fsBold];
-  Situacao.SetBounds(0, ScaleY(176), Esquerda - ScaleX(16), ScaleY(70));
+  Situacao.SetBounds(0, ScaleY(176), Esquerda - ScaleX(16), PaginaQr.SurfaceHeight - ScaleY(176));
 
   OutroQr := TNewButton.Create(PaginaQr);
   OutroQr.Parent := PaginaQr.Surface;
