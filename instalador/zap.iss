@@ -331,6 +331,7 @@ begin
   ImagemQr.SetBounds(Esquerda, 0, Lado, Lado);
   { Sem esticar: os módulos do QR code ficam todos do mesmo tamanho. }
   ImagemQr.Center := True;
+  ImagemQr.BackColor := clWhite;
 end;
 
 { ---- O assistente ---- }
