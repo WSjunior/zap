@@ -30,13 +30,20 @@ A cada minuto o `zap-atualizar.timer` procura versão nova no release e a instal
 
 ### Windows
 
-No PowerShell, sem permissão de administrador:
+1. Baixe o [zap-instalador-windows.exe](https://github.com/WSjunior/zap/releases/latest/download/zap-instalador-windows.exe) e abra o arquivo.
+2. O instalador não tem assinatura digital, e o Windows pode mostrar "O Windows protegeu o computador": clique em **Mais informações** e em **Executar assim mesmo**.
+3. Clique em **Instalar**. Depois da cópia, o próprio instalador mostra o QR code: no celular, abra o WhatsApp, vá em **Dispositivos conectados** e **Conectar dispositivo** e aponte a câmera.
+4. Com a conta conectada, clique em **Avançar** e em **Concluir**: a janela do zap abre.
+
+Não precisa de permissão de administrador nem de instalar nada antes: o pacote já traz o ffmpeg e a parte do GStreamer que a janela usa. Sem o celular por perto, clique em **Pular**: a janela do zap mostra o QR code depois.
+
+O zap fica em `%LOCALAPPDATA%\Programs\zap` (outro lugar: `zap-instalador-windows.exe /DIR=<pasta>`), com a pasta `bin` no PATH do usuário, o atalho **zap** no menu Iniciar e o `zapw servicos` na entrada da sessão. Esse vigia sobe o serviço de cada conta e o ícone na bandeja, religa o serviço que cair e procura versão nova a cada minuto e a instala, como no Linux.
+
+Pelo PowerShell, a mesma instalação, com a conferência do checksum e o QR code na janela do zap:
 
 ```powershell
 irm https://raw.githubusercontent.com/WSjunior/zap/main/instalar.ps1 | iex
 ```
-
-O [instalar.ps1](instalar.ps1) baixa o `.zip` do release, confere o checksum, copia para `%LOCALAPPDATA%\Programs\zap` (outro lugar: `$env:PREFIX`), põe a pasta `bin` no PATH do usuário, cria o atalho **zap** no menu Iniciar e liga o `zapw servicos` na entrada da sessão. Esse vigia sobe o serviço de cada conta e o ícone na bandeja, religa o serviço que cair e procura versão nova a cada minuto e a instala, como no Linux. O pacote já traz o ffmpeg e a parte do GStreamer que a janela usa: não há nada para instalar antes. Na primeira instalação ele abre a janela com o QR code; rodar de novo atualiza.
 
 | O quê | Onde |
 |---|---|
@@ -44,7 +51,7 @@ O [instalar.ps1](instalar.ps1) baixa o `.zip` do release, confere o checksum, co
 | Configuração e chave do histórico | `%APPDATA%\zap\config.toml` e `%APPDATA%\zap\chave` |
 | Sessão, histórico, mídia e logs | `%LOCALAPPDATA%\zap` (`zap.log` em cada conta, `tray.log` do ícone) |
 
-O comando `zap` vale nos terminais abertos depois da instalação; `zap help` mostra a ajuda com os caminhos do Windows. Para remover: `zap servicos parar`, feche o ícone e a janela e apague a pasta dos programas, o atalho e o valor `zap` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (os dados e a chave ficam, para um backup).
+O comando `zap` vale nos terminais abertos depois da instalação; `zap help` mostra a ajuda com os caminhos do Windows. Para remover: **Configurações > Aplicativos** do Windows, em **zap** (os dados e a chave ficam, para um backup). Quem instalou pelo PowerShell não aparece nessa lista: abra o instalador uma vez, que ele assume a instalação, ou rode `zap servicos parar`, feche o ícone e a janela e apague a pasta dos programas, o atalho e o valor `zap` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 
 ### Pelo código-fonte
 

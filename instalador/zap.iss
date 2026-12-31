@@ -49,6 +49,7 @@ WelcomeLabel2=O WhatsApp numa janela própria, fora do navegador.%n%nTenha o cel
 FinishedHeadingLabel=O zap está instalado
 FinishedLabelNoIcons=O zap abre sozinho com o Windows e fica no ícone perto do relógio. Para abrir a janela, use o atalho zap do menu Iniciar.
 FinishedLabel=O zap abre sozinho com o Windows e fica no ícone perto do relógio. Para abrir a janela, use o atalho zap do menu Iniciar.
+ClickNext=
 ClickFinish=
 
 [Files]
@@ -295,8 +296,8 @@ begin
   PaginaQr := CreateCustomPage(wpInstalling, 'Conectar a sua conta',
     'Leia o QR code com o celular.');
   Lado := PaginaQr.SurfaceHeight;
-  if Lado > PaginaQr.SurfaceWidth div 2 then
-    Lado := PaginaQr.SurfaceWidth div 2;
+  if Lado > PaginaQr.SurfaceWidth - ScaleX(240) then
+    Lado := PaginaQr.SurfaceWidth - ScaleX(240);
   Esquerda := PaginaQr.SurfaceWidth - Lado;
 
   Passos := TNewStaticText.Create(PaginaQr);
@@ -353,6 +354,9 @@ procedure CurPageChanged(Pagina: Integer);
 begin
   if WizardSilent then
     Exit;
+  { Sem outra página antes da cópia, o botão da primeira já instala. }
+  if Pagina = wpWelcome then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
   if Pagina = PaginaQr.ID then
   begin
     WizardForm.NextButton.Caption := '&Pular';
