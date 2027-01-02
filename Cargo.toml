@@ -5,7 +5,7 @@ members = ["crates/*"]
 exclude = ["vendor/*"]
 
 [workspace.package]
-version = "0.3.6"
+version = "0.3.7"
 edition = "2024"
 publish = false
 license = "MIT"
@@ -41,6 +41,8 @@ gstreamer-app = "0.25.2"
 gstreamer-video = "0.25.4"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
+# As páginas do PDF aberto no zap-cliente, em Rust puro e com as fontes padrão do PDF embutidas.
+hayro = "0.10.0"
 hound = "3.5.1"
 # Leitura do corpo das respostas nos testes do servidor.
 http-body-util = "0.1.5"

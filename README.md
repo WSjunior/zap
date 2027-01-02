@@ -104,7 +104,7 @@ Um valor inválido impede o serviço de subir e aparece em `journalctl --user -u
 
 - Conversas, arquivadas, fixadas, silenciadas e favoritas como no celular; fotos, vídeos, GIFs, áudios, documentos, figurinhas, enquetes e prévias de link; responder, reagir, encaminhar, editar, apagar e buscar no histórico inteiro.
 - Mensagens favoritas, mensagens temporárias, bloqueio, perfil, privacidade, dados e configurações do grupo, quem leu e recebeu, comunidades, status e canais.
-- Vídeo, foto e status abrem no visualizador da própria janela; o GIF toca sozinho no balão.
+- Vídeo, foto, PDF e status abrem no visualizador da própria janela; o GIF toca sozinho no balão.
 - O texto se seleciona com o mouse e se copia com `Ctrl+C`. `Esc` fecha a camada de cima; os atalhos estão em Configurações > Atalhos do teclado.
 - No topo de uma conversa cujo histórico local acabou, um botão pede ao celular as 50 mensagens anteriores.
 - **Mensagens agendadas**, em Configurações: texto ou enquete, uma vez ou toda semana. O `zap serve` envia sozinho; se estava desligado na hora, envia com até 6 horas de atraso, depois marca como perdida.

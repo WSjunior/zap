@@ -104,6 +104,7 @@ icones! {
     Localizacao => "ms-location_on",
     Link => "ms-link",
     Baixar => "ms-download",
+    AbrirFora => "ms-open_in_new",
     Cadeado => "ms-lock",
     Temporarias => "zp-temporarias",
     NaoSuportada => "zp-conversa-erro",

@@ -9,11 +9,11 @@ use gpui::{
 };
 
 use crate::api::Mensagem;
-use crate::app::{ItemMenu, Menu, Visualizador, Zap};
+use crate::app::{ItemMenu, Menu, Visualizador, Zap, nome_arquivo};
 use crate::midia::audio::minutos;
 use crate::modelo::visor::{PASSO_DO_ZOOM, faixa, zoom_da_roda};
 use crate::tema::fonte;
-use crate::ui::comum::{avatar, botao_icone, botao_icone_cor};
+use crate::ui::comum::{avatar, botao_icone, botao_icone_cor, dica};
 use crate::ui::icone::{Icone, icone};
 
 const TOPO: f32 = 60.;
@@ -65,8 +65,16 @@ impl Zap {
             (largura - 2. * LADO).max(200.),
             (altura - TOPO - LEGENDA - baixo).max(120.),
         );
+        let documento = m.tipo == "documento";
+        let area = if documento {
+            (largura, (altura - TOPO).max(120.))
+        } else {
+            area
+        };
         let conteudo = if video {
             self.render_video(&m, area, cx)
+        } else if documento {
+            self.render_pdf(&m, area, window, cx)
         } else {
             let imagem = self.midia_imagem(&m, cx).or_else(|| self.miniatura(&m, cx));
             let foto = imagem
@@ -186,19 +194,21 @@ impl Zap {
                     .children(anterior.map(|s| s.left(px(20.))))
                     .children(proxima.map(|s| s.right(px(20.)))),
             )
-            .child(
-                div()
-                    .h(px(LEGENDA))
-                    .flex_none()
-                    .px(px(LADO))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_center()
-                    .text_size(fonte::BALAO)
-                    .text_color(t.texto_secundario)
-                    .child(div().line_clamp(2).child(m.texto.clone())),
-            )
+            .when(!documento, |d| {
+                d.child(
+                    div()
+                        .h(px(LEGENDA))
+                        .flex_none()
+                        .px(px(LADO))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_center()
+                        .text_size(fonte::BALAO)
+                        .text_color(t.texto_secundario)
+                        .child(div().line_clamp(2).child(m.texto.clone())),
+                )
+            })
             .children(miniaturas)
             .into_any_element()
     }
@@ -223,7 +233,12 @@ impl Zap {
                     .on_click(cx.listener(move |z, _: &ClickEvent, w, cx| fazer(z, &m, w, cx)))
             };
         let mr = m.clone();
-        let foto_aberta = m.tipo != "video";
+        let (foto_aberta, documento) = (m.tipo != "video", m.tipo == "documento");
+        let quando = if documento {
+            format!("{} • {quando}", nome_arquivo(m))
+        } else {
+            quando
+        };
         div()
             .h(px(TOPO))
             .flex_none()
@@ -242,6 +257,7 @@ impl Zap {
                     .child(div().truncate().text_color(t.texto).child(autor))
                     .child(
                         div()
+                            .truncate()
                             .text_size(px(13.))
                             .text_color(t.texto_secundario)
                             .child(quando),
@@ -288,11 +304,19 @@ impl Zap {
                     z.pedir_encaminhar(m.conversa.clone(), vec![m.id.clone()], w, cx);
                 },
             ))
-            .when(foto_aberta, |d| {
+            .when(foto_aberta && !documento, |d| {
                 d.child(acao("copiar-visual", Icone::Copiar, |z, _, _, cx| {
                     let imagem = z.imagem_do_visualizador(cx);
                     z.copiar_imagem(imagem, cx);
                 }))
+            })
+            .when(documento, |d| {
+                d.child(
+                    acao("abrir-fora", Icone::AbrirFora, |z, m, _, cx| {
+                        z.abrir_midia(m.clone(), false, cx);
+                    })
+                    .tooltip(dica("Abrir em outro programa", &t)),
+                )
             })
             .child(acao("baixar-visual", Icone::Baixar, |z, m, _, cx| {
                 z.abrir_midia(m.clone(), true, cx);
@@ -470,12 +494,12 @@ impl Zap {
         if let Some(f) = self.foto_ampliada.clone() {
             return Some(self.foto(&f.jid, &f.foto_id, cx));
         }
-        let video = self
+        let foto = self
             .visualizador
             .as_ref()
             .and_then(|v| v.itens.get(v.atual))
-            .is_none_or(|m| m.tipo == "video");
-        (!video).then(|| self.imagem_do_visualizador(cx))
+            .is_some_and(|m| !matches!(m.tipo.as_str(), "video" | "documento"));
+        foto.then(|| self.imagem_do_visualizador(cx))
     }
 
     /// A foto aberta no visualizador, já baixada inteira (a miniatura não serve para copiar).
@@ -549,6 +573,10 @@ impl Zap {
 
     /// `ponto` é o que fica parado, medido a partir do centro da área da foto.
     fn ampliar(&mut self, vezes: f32, ponto: (f32, f32), cx: &mut Context<Self>) {
+        if self.pdf.is_some() {
+            self.ampliar_pdf(vezes, ponto, cx);
+            return;
+        }
         if let Some(v) = self.visualizador.as_mut()
             && let Some((foto, area)) = v.medidas
         {
@@ -565,13 +593,15 @@ impl Zap {
         }
         if let Some(v) = self.visualizador.as_mut()
             && let Some(antes) = v.arrasto
-            && let Some((foto, area)) = v.medidas
         {
             let passo = e.position - antes;
             v.arrasto = Some(e.position);
-            v.enquadramento =
-                v.enquadramento
-                    .mover((f32::from(passo.x), f32::from(passo.y)), foto, area);
+            if let Some((foto, area)) = v.medidas {
+                v.enquadramento =
+                    v.enquadramento
+                        .mover((f32::from(passo.x), f32::from(passo.y)), foto, area);
+            }
+            self.arrastar_pdf(passo);
             cx.notify();
         }
     }
@@ -595,6 +625,17 @@ impl Zap {
 }
 
 impl Visualizador {
+    pub(crate) fn novo(itens: Vec<Mensagem>, atual: usize) -> Self {
+        Self {
+            itens,
+            atual,
+            enquadramento: Default::default(),
+            medidas: None,
+            arrasto: None,
+            tela_cheia: false,
+        }
+    }
+
     fn mostrar(&mut self, i: usize) {
         if i < self.itens.len() {
             self.atual = i;

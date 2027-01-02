@@ -78,6 +78,11 @@ pub(crate) fn folha(nome: &str, mime: &str) -> (Folha, String) {
     (tipo, letra)
 }
 
+/// PDF, que abre dentro da janela.
+pub(crate) fn e_pdf(nome: &str, mime: &str) -> bool {
+    folha(nome, mime).0 == Folha::Pdf
+}
+
 /// Documento com páginas, que mostra a prévia em cima do nome.
 pub(crate) fn tem_previa(nome: &str, mime: &str) -> bool {
     matches!(
@@ -126,6 +131,13 @@ mod testes {
             folha("arquivo", "application/octet-stream"),
             (Folha::SemExtensao, String::new())
         );
+    }
+
+    #[test]
+    fn pdf_pelo_nome_ou_pelo_tipo() {
+        assert!(e_pdf("Exame.PDF", "application/octet-stream"));
+        assert!(e_pdf("exame", "application/pdf"));
+        assert!(!e_pdf("exame.docx", "application/octet-stream"));
     }
 
     #[test]

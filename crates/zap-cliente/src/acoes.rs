@@ -1076,14 +1076,7 @@ impl Zap {
             itens = vec![m.clone()];
         }
         let atual = posicao(&itens).unwrap_or(0);
-        self.visualizador = Some(Visualizador {
-            itens,
-            atual,
-            enquadramento: Default::default(),
-            medidas: None,
-            arrasto: None,
-            tela_cheia: false,
-        });
+        self.visualizador = Some(Visualizador::novo(itens, atual));
         cx.notify();
     }
 

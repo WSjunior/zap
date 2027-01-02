@@ -460,6 +460,8 @@ pub(crate) struct Zap {
     pub foto_ampliada: Option<FotoAmpliada>,
     /// O vídeo aberto no visualizador ou no status.
     pub video: Option<Tocador>,
+    /// O PDF aberto no visualizador.
+    pub pdf: Option<crate::telas::pdf::LeitorPdf>,
     /// GIFs tocando nos balões, pela [`chave_midia`].
     pub gifs: HashMap<String, Tocador>,
     /// A janela foi posta em tela cheia pelo vídeo.
@@ -617,6 +619,7 @@ impl Zap {
             menu: None,
             dialogo: None,
             visualizador: None,
+            pdf: None,
             foto_ampliada: None,
             video: None,
             gifs: HashMap::new(),
@@ -1983,8 +1986,11 @@ impl Zap {
                 Err(e) => {
                     let proximo = em_curso.apos_erro(e.codigo(), &e.to_string());
                     // A foto do balão pede sozinha ao aparecer: com a rede caída, um aviso por
-                    // foto viraria uma enxurrada. O aviso fica para o clique de salvar ou abrir.
-                    if let (Baixa::Falhou(motivo), false) = (&proximo, destino == Destino::Balao) {
+                    // foto viraria uma enxurrada. O aviso fica para o clique de salvar ou abrir;
+                    // o leitor de PDF mostra o motivo no lugar das páginas.
+                    if let (Baixa::Falhou(motivo), false) =
+                        (&proximo, matches!(destino, Destino::Balao | Destino::Ler))
+                    {
                         zap.avisar(format!("Não foi possível baixar: {motivo}"), cx);
                     }
                     let chave = chave_midia(&m);
@@ -2003,13 +2009,17 @@ impl Zap {
 
     /// O X do anel: o botão de baixar volta, e o que ainda chegar é descartado.
     pub(crate) fn cancelar_baixa(&mut self, m: &Mensagem, cx: &mut Context<Self>) {
-        let chave = chave_midia(m);
-        let Some(parada) = self.baixas.get(&chave).and_then(Baixa::cancelada) else {
+        self.cancelar_baixa_de(&chave_midia(m), cx);
+    }
+
+    /// O mesmo, pela [`chave_midia`].
+    pub(crate) fn cancelar_baixa_de(&mut self, chave: &str, cx: &mut Context<Self>) {
+        let Some(parada) = self.baixas.get(chave).and_then(Baixa::cancelada) else {
             return;
         };
-        self.baixando.remove(&chave);
-        self.video_nao_chegou(&chave);
-        self.baixas.insert(chave, parada);
+        self.baixando.remove(chave);
+        self.video_nao_chegou(chave);
+        self.baixas.insert(chave.to_owned(), parada);
         cx.notify();
     }
 
@@ -2035,6 +2045,14 @@ impl Zap {
         let previa = format!("previa:{chave}");
         if self.imagens.get(&previa).is_some_and(Option::is_none) {
             self.imagens.remove(&previa);
+        }
+        if destino == Destino::Ler {
+            self.pdf_chegou(&chave, bytes, cx);
+            return;
+        }
+        // O leitor aberto durante outro download do mesmo arquivo aproveita o que chegou.
+        if self.pdf_espera(&chave) {
+            self.pdf_chegou(&chave, bytes.clone(), cx);
         }
         if destino == Destino::Balao {
             if let Some(formato) = formato_imagem(&bytes) {
@@ -2121,6 +2139,8 @@ pub(crate) enum Destino {
     Balao,
     /// O vídeo ou o GIF aberto na janela.
     Tocar,
+    /// O PDF aberto no visualizador.
+    Ler,
     /// Downloads, com o aviso "Salvo em".
     Salvar,
     /// Downloads, aberta com o programa do sistema.
