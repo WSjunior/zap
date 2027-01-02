@@ -2,6 +2,7 @@
 
 ## Git
 - Push sempre: todo commit vai para o `origin` logo em seguida, sem pedir permissão e sem acumular commits locais. Vale também para commits pedidos em outra tarefa (ex.: atualização do Hermes que mexe no plugin).
+- Colaborador (quem não é o dono do repositório): sobe em branch própria e abre PR para a `main`. Tag de versão só com o pedido do dono: ela publica o release, que as instalações baixam sozinhas.
 
 ## Instalação
 - A instalação que roda é a do release (`instalar.sh`), atualizada sozinha pelo `zap-atualizar.timer` em até um minuto depois de publicada: mudança no código chega pelo release (seção Release). Para testar antes, `make install` põe o build local em `~/.local` e reinicia os serviços que estão rodando; o release seguinte o substitui.
