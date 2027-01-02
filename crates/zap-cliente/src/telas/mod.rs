@@ -18,6 +18,7 @@ mod enquete;
 pub(crate) mod interacao;
 pub(crate) mod lateral;
 pub(crate) mod painel;
+pub(crate) mod pdf;
 pub(crate) mod perfil;
 pub(crate) mod sobreposicao;
 pub(crate) mod status;
@@ -47,6 +48,7 @@ impl Render for Zap {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.tema.clone();
         self.recolher_video();
+        self.recolher_pdf(cx);
         self.acertar_tela_cheia(window);
         // O campo focado some junto com o diálogo que o dono fechou: o foco volta à raiz.
         if window.focused(cx).is_none() {

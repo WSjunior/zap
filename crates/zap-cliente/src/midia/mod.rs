@@ -5,6 +5,7 @@ pub(crate) mod area;
 pub(crate) mod audio;
 pub(crate) mod chamada;
 pub(crate) mod desfoque;
+pub(crate) mod pdf;
 pub(crate) mod video;
 
 use std::io;

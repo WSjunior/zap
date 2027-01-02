@@ -13,6 +13,7 @@ pub(crate) mod contas;
 pub(crate) mod documento;
 pub(crate) mod edicao;
 pub(crate) mod enquete;
+pub(crate) mod folhas;
 pub(crate) mod formato;
 pub(crate) mod grupo;
 pub(crate) mod interacao;

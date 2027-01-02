@@ -17,6 +17,7 @@ use crate::modelo::grupo::{
 };
 use crate::modelo::numero::{SEM_NOME, numero_do_participante, numero_exibido};
 use crate::telas::lateral::caixa_busca;
+use crate::telas::visual::e_pdf_da;
 use crate::tema::{fonte, medida};
 use crate::ui::campo::{CampoTexto, EventoCampo};
 use crate::ui::comum::{avatar, botao_icone, girador, item_painel, secao, sublinhado};
@@ -1178,6 +1179,8 @@ impl Zap {
                                         };
                                         cx.open_url(&url);
                                     }
+                                } else if mm.tipo == "documento" && e_pdf_da(&mm) {
+                                    z.abrir_pdf(&mm, cx);
                                 } else {
                                     z.abrir_midia(mm.clone(), false, cx);
                                 }

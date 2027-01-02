@@ -11,7 +11,7 @@ use gpui::{
 use crate::api::Mensagem;
 use crate::app::{Destino, Zap, chave_midia};
 use crate::modelo::baixa::{Baixa, Controle};
-use crate::modelo::documento::{Folha, extensao, folha, tem_previa};
+use crate::modelo::documento::{Folha, e_pdf, extensao, folha, tem_previa};
 use crate::modelo::quadro::{LADO, Quadro, caixa, em_hd};
 use crate::telas::balao::tamanho;
 use crate::ui::comum::girador_de_baixa;
@@ -56,6 +56,15 @@ pub(super) fn legenda_do_documento(m: &Mensagem) -> &str {
     } else {
         &m.texto
     }
+}
+
+/// O documento abre como PDF dentro da janela.
+pub(super) fn e_pdf_da(m: &Mensagem) -> bool {
+    let (nome, mime) = m
+        .midia
+        .as_ref()
+        .map_or(("", ""), |d| (d.nome_arquivo.as_str(), d.mime.as_str()));
+    e_pdf(if nome.is_empty() { &m.texto } else { nome }, mime)
 }
 
 /// Como a foto ou o vídeo entra no balão: sozinho, na medida dele, ou numa célula do álbum.
@@ -481,6 +490,24 @@ impl Zap {
         .filter(|d| !d.is_empty())
         .collect();
         let baixa = self.baixas.get(&chave_midia(m)).cloned();
+        let pdf = e_pdf_da(m);
+        let controle = controle_do_documento(&m.id, baixa.as_ref(), t.texto_secundario);
+        // No PDF, o clique no cartão abre as páginas e a seta continua salvando em Downloads.
+        let com_seta = baixa
+            .as_ref()
+            .is_none_or(|b| b.controle() == Some(Controle::Baixar));
+        let controle = if pdf && com_seta {
+            let mm = m.clone();
+            controle
+                .id(SharedString::from(format!("baixar-doc-{}", m.id)))
+                .on_click(cx.listener(move |z, _, _, cx| {
+                    cx.stop_propagation();
+                    z.abrir_midia(mm.clone(), true, cx);
+                }))
+                .into_any_element()
+        } else {
+            controle.into_any_element()
+        };
         let mm = m.clone();
         div()
             .id(SharedString::from(format!("doc-{}", m.id)))
@@ -531,16 +558,13 @@ impl Zap {
                                     .child(detalhes.join(" • ")),
                             ),
                     )
-                    .child(controle_do_documento(
-                        &m.id,
-                        baixa.as_ref(),
-                        t.texto_secundario,
-                    )),
+                    .child(controle),
             )
             .on_click(
                 cx.listener(move |z, _, _, cx| match z.baixas.get(&chave_midia(&mm)) {
                     Some(Baixa::Baixando | Baixa::Pedindo) => z.cancelar_baixa(&mm, cx),
                     Some(Baixa::Perdida) => z.avisar_perdida(&mm, cx),
+                    _ if pdf => z.abrir_pdf(&mm, cx),
                     _ => z.abrir_midia(mm.clone(), true, cx),
                 }),
             )
