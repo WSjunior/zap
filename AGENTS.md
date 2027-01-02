@@ -1,8 +1,9 @@
 # zapPessoal
 
 ## Git
-- Push sempre: todo commit vai para o `origin` logo em seguida, sem pedir permissão e sem acumular commits locais. Vale também para commits pedidos em outra tarefa (ex.: atualização do Hermes que mexe no plugin).
-- Colaborador (quem não é o dono do repositório): sobe em branch própria e abre PR para a `main`. Tag de versão só com o pedido do dono: ela publica o release, que as instalações baixam sozinhas.
+- A `main` só recebe código por PR com o CI verde, inclusive do dono: o GitHub recusa push direto. Trabalhe numa branch, abra o PR com `gh pr create`, espere o CI (`gh pr checks --watch`) e mescle. Não precisa de aprovação de outra pessoa.
+- Push sempre: todo commit vai para a branch dele no `origin` logo em seguida, sem pedir permissão e sem acumular commits locais. Vale também para commits pedidos em outra tarefa (ex.: atualização do Hermes que mexe no plugin).
+- Quem tem permissão de escrita pode criar a tag de versão (`v*`), que publica o release e chega sozinho às instalações: siga a seção Release.
 
 ## Instalação
 - A instalação que roda é a do release (`instalar.sh`), atualizada sozinha pelo `zap-atualizar.timer` em até um minuto depois de publicada: mudança no código chega pelo release (seção Release). Para testar antes, `make install` põe o build local em `~/.local` e reinicia os serviços que estão rodando; o release seguinte o substitui.
@@ -10,7 +11,7 @@
 - Dado pessoal (nome, telefone, JID, grupo, caminho de máquina) vai no `~/.config/zap/config.toml`, nunca no código, nos testes nem na documentação: o repositório vai ser público.
 
 ## Release
-- Subir versão: `version` do `[workspace.package]` no `Cargo.toml`, `cargo update -w --offline` (o `Cargo.lock` guarda a versão de cada crate), commit `Versão X.Y.Z`, tag anotada `git tag -a vX.Y.Z -m vX.Y.Z` e push da `main` e da tag.
+- Subir versão: `version` do `[workspace.package]` no `Cargo.toml`, `cargo update -w --offline` (o `Cargo.lock` guarda a versão de cada crate), commit `Versão X.Y.Z` por PR; depois do merge, na `main` atualizada, tag anotada `git tag -a vX.Y.Z -m vX.Y.Z` e push só da tag.
 - A tag dispara o `release.yml`, que recusa tag diferente da versão, compila no perfil `dist` e publica `zap-x86_64-linux.tar.gz`, `zap-x86_64-windows.zip`, `zap-instalador-windows.exe` (`instalador/zap.iss`) e os pacotes `zap_<versão>_<os>_<arch>` com o `checksums.txt` (tag com hífen sai como pré-release), com as notas de `.github/notas/vX.Y.Z.md` quando o arquivo existe (senão, geradas pelo GitHub). As dependências vêm do cache que o mesmo workflow grava na `main` (uma tag não lê o cache de outra): se elas mudaram, espere o Release da `main` terminar antes de criar a tag. O CI roda à parte e não segura o release: confira os dois com `gh run list`.
 - Mudou o instalador do Windows ou o `instalar.ps1`: os dois instalam na mesma pasta e mantêm o mesmo `zap.arquivos`, o PATH, o `Run` e o atalho. Antes da tag, `gh workflow run release.yml --ref <branch>` gera o instalador nos artefatos da execução, para provar num Windows limpo.
 
