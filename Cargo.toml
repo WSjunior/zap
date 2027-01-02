@@ -153,9 +153,15 @@ whatsapp-rust = { path = "vendor/whatsapp-rust" }
 # Testes e debug: só a linha do erro no próprio código, nada nas dependências.
 [profile.dev]
 debug = "line-tables-only"
+incremental = true
 
 [profile.dev.package."*"]
 debug = false
+
+# Para ver variáveis no depurador: cargo build --profile debugging.
+[profile.debugging]
+inherits = "dev"
+debug = true
 
 # Sem LTO entre crates: na etapa final do build (4 núcleos), o fat leva 217 s, o thin 196 s e sem
 # ele 33 s, com o binário do tamanho do thin.
