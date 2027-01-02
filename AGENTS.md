@@ -3,7 +3,7 @@
 ## Git
 - A `main` só recebe código por PR com o CI verde, inclusive do dono: o GitHub recusa push direto. Trabalhe numa branch, abra o PR com `gh pr create`, espere o CI (`gh pr checks --watch`) e mescle. Não precisa de aprovação de outra pessoa.
 - Push sempre: todo commit vai para a branch dele no `origin` logo em seguida, sem pedir permissão e sem acumular commits locais. Vale também para commits pedidos em outra tarefa (ex.: atualização do Hermes que mexe no plugin).
-- Tag de versão (`v*`) só o dono do repositório cria, e o GitHub recusa a dos colaboradores: ela publica o release, que as instalações baixam sozinhas.
+- Quem tem permissão de escrita pode criar a tag de versão (`v*`), que publica o release e chega sozinho às instalações: siga a seção Release.
 
 ## Instalação
 - A instalação que roda é a do release (`instalar.sh`), atualizada sozinha pelo `zap-atualizar.timer` em até um minuto depois de publicada: mudança no código chega pelo release (seção Release). Para testar antes, `make install` põe o build local em `~/.local` e reinicia os serviços que estão rodando; o release seguinte o substitui.
